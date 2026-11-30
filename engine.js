@@ -1,5 +1,5 @@
 export const CARDS = [
- {id:'dragon',name:'Thiên Long Đỏ',kind:'monster',level:7,atk:2600,def:2100,icon:'🐉',effect:'Rồng chiến binh bầu trời.'},
+ {id:'dragon',cardId:46986414,name:'Dark Magician',kind:'monster',level:7,atk:2500,def:2100,icon:'✦',effect:'The ultimate wizard in terms of attack and defense.'},
  {id:'knight',name:'Kỵ Sĩ Hắc Ám',kind:'monster',level:4,atk:1800,def:1500,icon:'⚔',effect:'Kiếm sĩ bóng đêm.'},
  {id:'mage',name:'Pháp Sư Tinh Tú',kind:'monster',level:4,atk:1600,def:1700,icon:'✦',effect:'Người bảo vệ những vì sao.'},
  {id:'golem',name:'Cự Tượng Đá',kind:'monster',level:4,atk:1400,def:2000,icon:'◆',effect:'Vệ binh kiên cố.'},

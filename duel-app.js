@@ -22,7 +22,7 @@ let fx = null;
 
 const art = id => `/cards/${id}.jpg`;
 const cardImage = (id, cls = '') => `<img class="${cls}" src="${art(id)}" alt="${esc(cards[id]?.name)}" draggable="false">`;
-const cardBack = (cls = '') => `<img class="card-back ${cls}" src="/card-back.svg" alt="Mặt sau lá bài" draggable="false">`;
+const cardBack = (cls = '') => `<img class="card-back ${cls}" src="/card-back.webp" alt="Mặt sau lá bài" draggable="false">`;
 const spellShort = {
   84257639: 'Hồi 1000 LP cho bản thân.',
   19523799: 'Gây 800 sát thương LP cho đối thủ.',

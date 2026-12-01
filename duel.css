@@ -1254,9 +1254,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
 .card-back {
   display: block;
   object-fit: cover;
-  border: 1px solid #c69d65;
+  border: 0;
   border-radius: 3px;
-  background: #1c110d;
+  background: #140804;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .65);
   flex: none;
 }
 
@@ -1428,7 +1429,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
 .catalog-list { overflow: auto; flex: 1; padding: 8px; }
 .catalog-row { display: flex; width: 100%; text-align: left; align-items: center; gap: 10px; margin: 3px 0; background: #0e2545; border: 1px solid #294e78; padding: 6px; }
 .catalog-row:hover { background: #173b6d; border-color: var(--cyan); }
-.catalog-row img { width: 38px; height: 52px; object-fit: contain; background: #0a1b36 url('/card-back.svg') center/cover no-repeat; border-radius: 2px; border: 1px solid rgba(110, 165, 225, .28); }
+.catalog-row img { width: 38px; height: 52px; object-fit: contain; background: #0a1b36 url('/card-back.webp') center/cover no-repeat; border-radius: 2px; border: 1px solid rgba(110, 165, 225, .28); }
 .catalog-row span { min-width: 0; flex: 1; }
 .catalog-row b, .catalog-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .catalog-row small { color: var(--muted); }
@@ -1746,8 +1747,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
   width: min(170px, 100%);
   max-height: 250px;
   border-radius: 6px;
-  border: 2px solid #c69d65;
-  opacity: .92;
+  opacity: .96;
 }
 .wcs-feature-card {
   position: relative;

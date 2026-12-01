@@ -49,7 +49,7 @@ export async function openCatalog() {
   const q = s => root.querySelector(s), close = () => root.remove();
   q('#catalog-close').onclick = close;
   root.onclick = e => { if (e.target === root) close(); };
-  root.addEventListener('error', e => { if (e.target.tagName === 'IMG' && !e.target.dataset.fallback) { e.target.dataset.fallback = '1'; e.target.src = '/card-back.svg'; } }, true);
+  root.addEventListener('error', e => { if (e.target.tagName === 'IMG' && !e.target.dataset.fallback) { e.target.dataset.fallback = '1'; e.target.src = '/card-back.webp'; } }, true);
 
   let all = [], playable = new Set(), matches = [], page = 0;
   const image = c => playable.has(c.id) ? `/cards/${c.id}.jpg` : `https://images.ygoprodeck.com/images/cards_small/${c.id}.jpg`;

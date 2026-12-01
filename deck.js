@@ -1,4 +1,4 @@
-import { STARTER } from './duel-core.js';
+import { STARTER, cardRarity } from './duel-core.js';
 
 const DB = '/cards-data.json';
 const KEY = 'yugioh-deck-v1';
@@ -96,14 +96,16 @@ export async function openDeckEditor() {
       q(`#${zone}-count`).textContent = `${deck[zone].length} / ${limits[zone]}`;
       q(`#${zone}-list`).innerHTML = deck[zone].map((id, i) => {
         const c = byId.get(id);
-        return `<button class="deck-tile ${c?.type?.includes('Spell') ? 'spell' : c?.type?.includes('Trap') ? 'trap' : ''}" data-zone="${zone}" data-index="${i}" title="${escapeHTML(c?.name || id)}"><img src="/cards/${id}.jpg" alt="${escapeHTML(c?.name || id)}"><span>${escapeHTML(c?.name || id)}</span><small>${c?.atk != null ? 'ATK ' + c.atk : '●'}</small></button>`;
+        const r = cardRarity(c).toLowerCase();
+        return `<button class="deck-tile rarity-${r} ${c?.type?.includes('Spell') ? 'spell' : c?.type?.includes('Trap') ? 'trap' : ''}" data-zone="${zone}" data-index="${i}" title="${escapeHTML(c?.name || id)}"><img src="/cards/${id}.jpg" alt="${escapeHTML(c?.name || id)}"><span>${escapeHTML(c?.name || id)}</span><small>${c?.atk != null ? 'ATK ' + c.atk : '●'}</small></button>`;
       }).join('') || '<p class="deck-empty">Chưa có lá bài</p>';
     }
   }
 
   function show(c) {
+    const r = cardRarity(c);
     q('#preview-name').textContent = c.name;
-    q('#preview-id').textContent = `#${c.id}`;
+    q('#preview-id').innerHTML = `<span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id}`;
     q('#preview-meta').textContent = [c.type, c.attribute, races[c.race] || c.race, c.level ? '★ ' + c.level : '', c.atk != null ? `ATK ${c.atk} / DEF ${c.def}` : ''].filter(Boolean).join(' · ');
     q('#preview-text').textContent = (spellEffects[c.id] ? `${spellEffects[c.id]}\n\n` : '') + (c.desc || '');
     q('.preview-art').innerHTML = `<img src="/cards/${c.id}.jpg" alt="${escapeHTML(c.name)}">`;
@@ -116,7 +118,10 @@ export async function openDeckEditor() {
     const attr = q('#deck-attr').value;
     const matches = cards.filter(c => (!term || String(c.id) === term || c.name.toLowerCase().includes(term)) && (!type || c.type.includes(type)) && (!attr || c.attribute === attr));
     q('#card-count').textContent = `${matches.length.toLocaleString('vi-VN')} lá`;
-    q('#card-list').innerHTML = matches.map(c => `<button class="browser-card" data-id="${c.id}"><span class="browser-symbol ${c.type.includes('Spell') ? 'spell' : c.type.includes('Trap') ? 'trap' : 'monster'}"><img loading="lazy" src="/cards/${c.id}.jpg" alt="${escapeHTML(c.name)}"></span><span><strong>${escapeHTML(c.name)}</strong><small>#${c.id} · ${escapeHTML(c.type)}${c.atk != null ? ' · ' + c.atk + '/' + c.def : ''}</small></span><b>＋</b></button>`).join('') || '<p class="deck-empty">Không tìm thấy lá bài.</p>';
+    q('#card-list').innerHTML = matches.map(c => {
+      const r = cardRarity(c);
+      return `<button class="browser-card" data-id="${c.id}"><span class="browser-symbol ${c.type.includes('Spell') ? 'spell' : c.type.includes('Trap') ? 'trap' : 'monster'}"><img loading="lazy" src="/cards/${c.id}.jpg" alt="${escapeHTML(c.name)}"></span><span><strong>${escapeHTML(c.name)}</strong><small><em class="rarity-pill ${r.toLowerCase()}">${r}</em> #${c.id} · ${escapeHTML(c.type)}${c.atk != null ? ' · ' + c.atk + '/' + c.def : ''}</small></span><b>＋</b></button>`;
+    }).join('') || '<p class="deck-empty">Không tìm thấy lá bài.</p>';
   }
 
   q('#deck-close').onclick = close;

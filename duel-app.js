@@ -1,4 +1,4 @@
-import { createDuel, act, cpuStep, STARTER, SPELLS, validateDeck } from './duel-core.js';
+import { createDuel, act, cpuStep, STARTER, SPELLS, validateDeck, cardRarity } from './duel-core.js';
 import { openDeckEditor } from './deck.js';
 import { openCatalog } from './catalog.js';
 
@@ -156,16 +156,16 @@ function home() {
         <section class="dash-hero" aria-label="Nhân vật và lá bài tiêu biểu">
           <div class="summon-halo"></div>
           <div class="hero-duelist-stand" aria-hidden="true">${avatarHero}</div>
-          <button class="hero-card card-l" data-inspect="46986414">
-            <span class="rarity-tag">UR</span>
+          <button class="hero-card card-l rarity-ur" data-inspect="46986414">
+            <span class="rarity-pill ur">UR</span>
             ${cardImage(46986414)}
           </button>
-          <button class="hero-card card-c" data-inspect="89631139">
-            <span class="rarity-tag">UR</span>
+          <button class="hero-card card-c rarity-ur" data-inspect="89631139">
+            <span class="rarity-pill ur">UR</span>
             ${cardImage(89631139)}
           </button>
-          <button class="hero-card card-r" data-inspect="70781052">
-            <span class="rarity-tag">SR</span>
+          <button class="hero-card card-r rarity-sr" data-inspect="70781052">
+            <span class="rarity-pill sr">SR</span>
             ${cardImage(70781052)}
           </button>
           <div class="dash-hero-title">
@@ -351,11 +351,12 @@ function dialog(html) {
 function inspect(id) {
   const c = cards[id];
   if (!c) return;
+  const r = cardRarity(c);
   dialog(`
     <div class="inspect">
       ${cardImage(id)}
       <div>
-        <small>#${id} · ${esc(c.type)}${c.level ? ` · ★ ${c.level}` : ''}</small>
+        <div class="inspect-head"><span class="rarity-pill ${r.toLowerCase()}">${r}</span><small>#${id} · ${esc(c.type)}${c.level ? ` · ★ ${c.level}` : ''}</small></div>
         <h2>${esc(c.name)}</h2>
         ${c.atk != null ? `<div class="inspect-stats"><span>ATK <b>${c.atk}</b></span><span>DEF <b>${c.def}</b></span></div>` : ''}
         <p>${esc(spellShort[id] || c.desc)}</p>
@@ -457,6 +458,7 @@ function mmzSlot(u, p, i) {
   const isTargetable = s.active === 0 && s.phase === 'battle' && selection?.kind === 'field' && selection.p === 0 && p === 1 && u;
   const isReadyAttacker = s.active === 0 && s.phase === 'battle' && p === 0 && u && u.position === 'attack' && !u.attacked;
   const c = u ? cards[u.id] : null;
+  const rCls = u && !hidden && c ? `rarity-${cardRarity(c).toLowerCase()}` : '';
   const highLevel = u && !hidden && c?.level >= 7;
 
   const isSummoned = fx?.summon?.p === p && fx?.summon?.i === i;
@@ -498,6 +500,7 @@ function mmzSlot(u, p, i) {
   const cls = [
     'zone mmz',
     u ? 'filled' : 'empty',
+    rCls,
     selected ? 'selected' : '',
     isTribute ? 'tribute' : '',
     isTargetable ? 'targetable' : '',
@@ -565,15 +568,19 @@ function auxZone(kind, p, count = 0, topCard = null) {
 
 function handCardHTML(u, isDiscard) {
   const c = cards[u.id];
+  const r = cardRarity(c);
+  const rCls = r.toLowerCase();
   const isSpell = c.type !== 'Normal Monster';
   const isSelected = selection?.kind === 'hand' && selection.uid === u.uid;
   const canPlay = game.active === 0 && ['main1', 'main2'].includes(game.phase) && (isSpell || !game.players[0].normalUsed);
-  const rarity = isSpell ? 'SPELL' : c.level >= 7 ? 'UR' : c.level >= 5 ? 'SR' : 'R';
 
   return `
-    <button data-hand="${u.uid}" class="hand-card ${isSpell ? 'is-spell' : 'is-monster'} ${isSelected ? 'selected' : ''} ${canPlay ? 'playable' : ''} ${isDiscard ? 'discard-pick' : ''}" aria-label="${esc(c.name)}">
-      <span class="hc-badge ${rarity.toLowerCase()}">${isSpell ? 'PHÉP' : `★${c.level}`}</span>
-      ${cardImage(u.id)}
+    <button data-hand="${u.uid}" class="hand-card rarity-${rCls} ${isSpell ? 'is-spell' : 'is-monster'} ${isSelected ? 'selected' : ''} ${canPlay ? 'playable' : ''} ${isDiscard ? 'discard-pick' : ''}" aria-label="${esc(c.name)} (${r})">
+      <div class="hc-top">
+        <span class="rarity-pill ${rCls}">${r}</span>
+        <span class="hc-lv">${isSpell ? 'PHÉP' : `★${c.level}`}</span>
+      </div>
+      <div class="hc-art">${cardImage(u.id)}</div>
       <div class="hc-foot">
         ${isSpell ? `<b>PHÉP</b>` : `<b>${c.atk}</b><span>/${c.def}</span>`}
       </div>
@@ -664,12 +671,13 @@ function detail() {
     `;
   }
   const { u, c, isSpell, isMySet, actions } = data;
+  const r = cardRarity(c);
   return `
-    <aside class="card-inspector">
+    <aside class="card-inspector rarity-${r.toLowerCase()}">
       <button class="inspector-close" data-close-info aria-label="Đóng">×</button>
       <div class="inspector-art">${cardImage(u.id)}</div>
       <div class="inspector-meta">
-        <small class="card-type">${isMySet ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP THUẬT' : `QUÁI THÚ · ★${c.level}`}</small>
+        <div class="inspect-head"><span class="rarity-pill ${r.toLowerCase()}">${r}</span><small class="card-type">${isMySet ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP THUẬT' : `QUÁI THÚ · ★${c.level}`}</small></div>
         <h2>${esc(c.name)}</h2>
         ${c.atk != null ? `<div class="inspector-stats"><span class="atk">ATK <b>${c.atk}</b></span><span class="def">DEF <b>${c.def}</b></span></div>` : ''}
         <p class="effect-text">${esc(spellShort[c.id] || c.desc)}</p>
@@ -702,12 +710,13 @@ function wcsFeatureCard(side) {
     `;
   }
   const { u, c, isSpell, isMySet, actions } = data;
+  const r = cardRarity(c);
   return `
     <div class="wcs-feature-card">
       <button class="wcs-clear" data-close-info aria-label="Đóng">×</button>
       ${cardImage(u.id, 'wcs-feat-img')}
       <div class="wcs-feat-meta">
-        <small>${isMySet ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP' : `★${c.level} · ATK ${c.atk} / DEF ${c.def}`}</small>
+        <small><span class="rarity-pill ${r.toLowerCase()}">${r}</span> ${isMySet ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP' : `★${c.level} · ATK ${c.atk} / DEF ${c.def}`}</small>
         <h3>${esc(c.name)}</h3>
         ${actions ? `<div class="wcs-feat-actions">${actions}</div>` : ''}
       </div>

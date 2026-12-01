@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MONSTERS, SPELLS, STARTER, createDuel, act, cpuStep, validateDeck, validateFullDeck } from './duel-core.js';
+import { MONSTERS, SPELLS, STARTER, createDuel, act, cpuStep, validateDeck, validateFullDeck, cardRarity } from './duel-core.js';
 
 const stats = [[8, 3000, 2500], [7, 2500, 2100], [6, 2500, 1200], [7, 2300, 2100], [4, 800, 2000], [4, 1400, 1200], [4, 1700, 1000], [4, 1800, 1000], [3, 1300, 2000], [4, 1700, 1150], [4, 1800, 800], [4, 1900, 1200]];
 const cards = Object.fromEntries(MONSTERS.map((id, i) => [id, { id, name: String(id), type: 'Normal Monster', level: stats[i][0], atk: stats[i][1], def: stats[i][2] }]).concat(Object.keys(SPELLS).map(id => [id, { id: Number(id), name: id, type: 'Spell Card' }])));
@@ -23,3 +23,4 @@ test('CPU completes its turn without illegal transitions', () => { const s = fre
 test('a complete match reaches a winner without stalling', () => { const s = fresh(); let steps = 0; while (s.winner === null) { assert.ok(++steps < 1000); if (s.active === 1) cpuStep(s); else if (s.phase === 'end') act(s, 0, { type: 'discard', uid: s.players[0].hand[0].uid }); else act(s, 0, { type: 'phase', phase: 'end' }); } assert.equal(s.winner, 1); assert.equal(s.players[0].lp, 0); });
 test('set_spell places card in STZ and activates from STZ', () => { const s = fresh(); s.players[0].hand = [{ id: 84257639, uid: 55 }]; act(s, 0, { type: 'set_spell', uid: 55, slot: 2 }); assert.equal(s.players[0].stz[2].id, 84257639); assert.equal(s.players[0].stz[2].faceDown, true); act(s, 0, { type: 'spell', stzSlot: 2 }); assert.equal(s.players[0].stz[2], null); assert.equal(s.players[0].lp, 9000); assert.equal(s.players[0].grave.length, 1); });
 test('surrender immediately ends match and validates 3-copy limit across main+extra+side', () => { const s = fresh(); act(s, 0, { type: 'surrender' }); assert.equal(s.winner, 1); const err = validateFullDeck({ main: STARTER, extra: [], side: [89631139, 89631139] }, cards); assert.ok(err.some(m => m.includes('3 bản'))); });
+test('cardRarity assigns UR/SR/R/N tiers cleanly', () => { assert.equal(cardRarity(cards[89631139]), 'UR'); assert.equal(cardRarity(cards[46986414]), 'UR'); assert.equal(cardRarity(cards[70781052]), 'SR'); assert.equal(cardRarity(cards[13039848]), 'R'); assert.equal(cardRarity({ id: 999, type: 'Normal Monster', level: 1, atk: 300, def: 200 }), 'N'); });

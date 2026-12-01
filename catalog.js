@@ -1,3 +1,5 @@
+import { cardRarity } from './duel-core.js';
+
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const races = { 1: 'Warrior', 2: 'Spellcaster', 4: 'Fairy', 8: 'Fiend', 16: 'Zombie', 32: 'Machine', 64: 'Aqua', 128: 'Pyro', 256: 'Rock', 512: 'Winged Beast', 1024: 'Plant', 2048: 'Insect', 4096: 'Thunder', 8192: 'Dragon', 16384: 'Beast', 32768: 'Beast-Warrior', 65536: 'Dinosaur', 131072: 'Fish', 262144: 'Sea Serpent', 524288: 'Reptile', 1048576: 'Psychic', 2097152: 'Divine-Beast', 8388608: 'Wyrm', 16777216: 'Cyberse', 33554432: 'Illusion' };
 const effects = {
@@ -56,12 +58,13 @@ export async function openCatalog() {
 
   function show(c) {
     const active = playable.has(c.id);
+    const r = cardRarity(c);
     const kind = c.type.includes('Trap') ? 'Bẫy' : c.type.includes('Spell') ? 'Phép' : 'Quái thú';
     const effectNote = effects[c.id] ? `<div class="catalog-effect">${escapeHTML(effects[c.id])}</div>` : '';
     q('#catalog-detail').innerHTML = `
       <img src="${image(c)}" alt="${escapeHTML(c.name)}">
       <div class="catalog-badge-row">
-        <small>#${c.id} · ${kind}</small>
+        <small><span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id} · ${kind}</small>
         <span class="${active ? 'catalog-playable' : 'catalog-unavailable'}">${active ? 'Dùng trong Deck' : 'Tra cứu'}</span>
       </div>
       <h3>${escapeHTML(c.name)}</h3>
@@ -74,7 +77,10 @@ export async function openCatalog() {
   function render() {
     const start = page * 60, visible = matches.slice(start, start + 60);
     q('#catalog-total').textContent = `${matches.length.toLocaleString('vi-VN')} / ${all.length.toLocaleString('vi-VN')} lá`;
-    q('#catalog-list').innerHTML = visible.map(c => `<button data-id="${c.id}" class="catalog-row"><img loading="lazy" src="${image(c)}" alt=""><span><b>${escapeHTML(c.name)}</b><small>#${c.id} · ${escapeHTML(c.type)}</small></span><em class="${playable.has(c.id) ? 'ok' : ''}">${playable.has(c.id) ? 'Có thể dùng' : 'Tra cứu'}</em></button>`).join('') || '<p class="catalog-empty">Không tìm thấy lá bài.</p>';
+    q('#catalog-list').innerHTML = visible.map(c => {
+      const r = cardRarity(c);
+      return `<button data-id="${c.id}" class="catalog-row"><img loading="lazy" src="${image(c)}" alt=""><span><b>${escapeHTML(c.name)}</b><small><em class="rarity-pill ${r.toLowerCase()}">${r}</em> #${c.id} · ${escapeHTML(c.type)}</small></span><em class="${playable.has(c.id) ? 'ok' : ''}">${playable.has(c.id) ? 'Có thể dùng' : 'Tra cứu'}</em></button>`;
+    }).join('') || '<p class="catalog-empty">Không tìm thấy lá bài.</p>';
     q('#catalog-page').textContent = `${page + 1} / ${Math.max(1, Math.ceil(matches.length / 60))}`;
     q('#catalog-prev').disabled = page === 0;
     q('#catalog-next').disabled = start + 60 >= matches.length;

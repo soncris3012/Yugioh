@@ -1,6 +1,24 @@
 export const MONSTERS=[89631139,46986414,70781052,6368038,15025844,91152256,5053103,97590747,13039848,48305365,23771716,14898066];
 export const SPELLS={84257639:'heal',19523799:'burn',66788016:'fissure',53129443:'darkhole'};
 export const STARTER=[...MONSTERS.flatMap((id,i)=>Array(i<4?2:3).fill(id)),...Object.keys(SPELLS).flatMap(id=>[Number(id),Number(id)])];
+const UR_IDS=new Set([89631139,46986414,74677422,6368038,53129443,10000000,10000010,10000020]);
+const SR_IDS=new Set([70781052,66788016,14898066,97590747,23771716]);
+const R_IDS=new Set([84257639,19523799,15025844,5053103,91152256,48305365,13039848]);
+export function cardRarity(c){
+  if(!c)return 'N';
+  if(UR_IDS.has(c.id))return 'UR';
+  if(SR_IDS.has(c.id))return 'SR';
+  if(R_IDS.has(c.id))return 'R';
+  if(c.type&&c.type!=='Normal Monster'){
+    if(/Fusion|Synchro|XYZ|Link|Ritual/.test(c.type))return 'UR';
+    if(/Effect/.test(c.type)&&((c.level??0)>=7||(c.atk??0)>=2500))return 'UR';
+    return 'R';
+  }
+  if((c.level??0)>=7||(c.atk??0)>=2500||(c.def??0)>=2500)return 'UR';
+  if((c.level??0)>=5||(c.atk??0)>=1800)return 'SR';
+  if((c.level??0)===4||(c.atk??0)>=1400||(c.def??0)>=1500)return 'R';
+  return 'N';
+}
 const need=(ok,msg)=>{if(!ok)throw Error(msg)};
 
 export function validateDeck(deck,cards){

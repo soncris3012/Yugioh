@@ -20,6 +20,114 @@ let matchScore = { player: 0, cpu: 0 };
 let scoredCurrentGame = false;
 let fx = null;
 
+const holoCache = new Map();
+const holoLoading = new Set();
+
+function ensureHoloSprite(id) {
+  if (holoCache.has(id)) return holoCache.get(id);
+  if (holoLoading.has(id)) return null;
+  holoLoading.add(id);
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const S = 176;
+      const cv = document.createElement('canvas');
+      cv.width = S;
+      cv.height = S;
+      const ctx = cv.getContext('2d');
+      const sx = Math.round(img.width * 0.125);
+      const sy = Math.round(img.height * 0.186);
+      const sw = Math.round(img.width * 0.75);
+      const sh = Math.round(img.height * 0.506);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, S, S);
+      const imgData = ctx.getImageData(0, 0, S, S);
+      const px = imgData.data;
+
+      // Perimeter flood-fill keying with center-silhouette protection
+      const visited = new Uint8Array(S * S);
+      const queue = new Int32Array(S * S);
+      const seedR = new Uint8Array(S * S);
+      const seedG = new Uint8Array(S * S);
+      const seedB = new Uint8Array(S * S);
+      let head = 0, tail = 0;
+
+      const enqueue = (idx, r, g, b) => {
+        if (visited[idx]) return;
+        visited[idx] = 1;
+        seedR[idx] = r;
+        seedG[idx] = g;
+        seedB[idx] = b;
+        queue[tail++] = idx;
+      };
+
+      for (let x = 0; x < S; x++) {
+        const p = x * 4;
+        enqueue(x, px[p], px[p + 1], px[p + 2]);
+      }
+      for (let y = 0; y < S * 0.86; y++) {
+        const l = y * S, rIdx = y * S + (S - 1);
+        enqueue(l, px[l * 4], px[l * 4 + 1], px[l * 4 + 2]);
+        enqueue(rIdx, px[rIdx * 4], px[rIdx * 4 + 1], px[rIdx * 4 + 2]);
+      }
+
+      while (head < tail) {
+        const idx = queue[head++];
+        const x = idx % S;
+        const y = (idx / S) | 0;
+        const p = idx * 4;
+        const dx = (x - S * 0.5) / (S * 0.5);
+        const dy = (y - S * 0.54) / (S * 0.5);
+        const distCenter = Math.hypot(dx, dy);
+        if (distCenter < 0.4) continue;
+
+        px[p + 3] = distCenter < 0.54 ? Math.min(px[p + 3], 135) : 0;
+
+        const sr = seedR[idx], sg = seedG[idx], sb = seedB[idx];
+        const cr = px[p], cg = px[p + 1], cb = px[p + 2];
+        const neighbors = [];
+        if (x > 0) neighbors.push(idx - 1);
+        if (x + 1 < S) neighbors.push(idx + 1);
+        if (y > 0) neighbors.push(idx - S);
+        if (y + 1 < S) neighbors.push(idx + S);
+
+        for (const n of neighbors) {
+          if (visited[n]) continue;
+          const np = n * 4;
+          const stepDiff = Math.abs(px[np] - cr) + Math.abs(px[np + 1] - cg) + Math.abs(px[np + 2] - cb);
+          const seedDiff = Math.abs(px[np] - sr) + Math.abs(px[np + 1] - sg) + Math.abs(px[np + 2] - sb);
+          if (stepDiff < 24 && seedDiff < 72) {
+            enqueue(n, sr, sg, sb);
+          }
+        }
+      }
+
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const p = (y * S + x) * 4;
+          if (px[p + 3] === 0) continue;
+          const ny = y / S;
+          const nx = Math.abs(x / S - 0.5) * 2;
+          let alpha = px[p + 3];
+          if (ny > 0.84) alpha = Math.min(alpha, Math.round(255 * (1 - (ny - 0.84) / 0.16)));
+          if (nx > 0.86) alpha = Math.min(alpha, Math.round(255 * (1 - (nx - 0.86) / 0.14)));
+          px[p + 3] = Math.max(0, alpha);
+        }
+      }
+
+      ctx.putImageData(imgData, 0, 0);
+      const url = cv.toDataURL('image/png');
+      holoCache.set(id, url);
+      document.querySelectorAll(`[data-holo="${id}"]`).forEach(el => { el.src = url; });
+    } catch {
+      // Fallback to raw art
+    } finally {
+      holoLoading.delete(id);
+    }
+  };
+  img.src = art(id);
+  return null;
+}
+
 const art = id => `/cards/${id}.jpg`;
 const cardImage = (id, cls = '') => `<img class="${cls}" src="${art(id)}" alt="${esc(cards[id]?.name)}" draggable="false">`;
 const cardBack = (cls = '') => `<img class="card-back ${cls}" src="/card-back.webp" alt="Mặt sau lá bài" draggable="false">`;
@@ -415,10 +523,10 @@ function triggerFxFromDiff(prev, action) {
 
   // Detect attack target
   if (action?.type === 'attack') {
-    nextFx.attacker = { p: game.active, i: action.from };
+    nextFx.attacker = { p: game.active, i: action.from, id: prev.field[game.active][action.from]?.id };
     nextFx.target = action.to != null ? { p: 1 - game.active, i: action.to } : { direct: 1 - game.active };
   } else if (nextFx.attacker) {
-    // CPU attack detection
+    nextFx.attacker.id = prev.field[nextFx.attacker.p][nextFx.attacker.i]?.id;
     const foe = 1 - nextFx.attacker.p;
     const destroyedFoe = nextFx.shattered.find(s => s.p === foe);
     if (destroyedFoe) {
@@ -446,8 +554,58 @@ function triggerFxFromDiff(prev, action) {
   fxTimer = setTimeout(() => {
     fx = null;
     if (screen === 'duel') render();
-  }, nextFx.cutin ? 1050 : 750);
+  }, nextFx.cutin ? 1100 : (nextFx.attacker ? 950 : 800));
   return true;
+}
+
+function runAttackFlight() {
+  if (!fx?.attacker || !fx?.target) return;
+  const layer = document.querySelector('.fx-layer');
+  const aEl = document.querySelector(`[data-zone="${fx.attacker.p},${fx.attacker.i}"]`);
+  let tEl = null;
+  if (fx.target.p != null) {
+    tEl = document.querySelector(`[data-zone="${fx.target.p},${fx.target.i}"]`);
+  } else if (fx.target.direct != null) {
+    tEl = document.querySelector(viewMode === 'wcs'
+      ? (fx.target.direct === 1 ? '.wcs-wing.red .wcs-scoreboard' : '.wcs-wing.blue .wcs-scoreboard')
+      : (fx.target.direct === 1 ? '.hud-banner.opponent' : '.hud-banner.player'));
+  }
+  if (!layer || !aEl || !tEl) return;
+
+  const ar = aEl.getBoundingClientRect();
+  const tr = tEl.getBoundingClientRect();
+  const ax = ar.left + ar.width / 2;
+  const ay = ar.top + ar.height / 2;
+  const tx = tr.left + tr.width / 2;
+  const ty = tr.top + tr.height / 2;
+  const dx = tx - ax;
+  const dy = ty - ay;
+  const dist = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+  const atkId = fx.attacker.id;
+  const spriteSrc = (atkId && holoCache.get(atkId)) || (atkId ? art(atkId) : '');
+  const attr = atkId ? (cards[atkId]?.attribute || 'LIGHT') : 'LIGHT';
+
+  if (dist > 10) {
+    const beam = document.createElement('div');
+    beam.className = `fx-beam attr-${attr.toLowerCase()}`;
+    beam.style.cssText = `left:${ax}px;top:${ay}px;width:${dist}px;transform:translateY(-50%) rotate(${angle}deg)`;
+    layer.append(beam);
+  }
+
+  if (spriteSrc) {
+    const flyer = document.createElement('div');
+    flyer.className = `fx-flyer attr-${attr.toLowerCase()}`;
+    flyer.style.cssText = `left:${ax}px;top:${ay}px;--dx:${dx}px;--dy:${dy}px;`;
+    flyer.innerHTML = `<img src="${spriteSrc}" alt="">`;
+    layer.append(flyer);
+  }
+
+  const impact = document.createElement('div');
+  impact.className = 'fx-impact';
+  impact.style.cssText = `left:${tx}px;top:${ty}px;`;
+  impact.innerHTML = `<span class="impact-ring"></span>${slashSvg}`;
+  layer.append(impact);
 }
 
 function mmzSlot(u, p, i) {
@@ -472,11 +630,18 @@ function mmzSlot(u, p, i) {
   }
   if (u) {
     const posCls = u.position === 'defense' ? 'defense' : '';
-    const holoCls = !hidden && u.position === 'attack' ? 'holo-3d' : '';
+    const isHolo = !hidden;
+    const holoSrc = isHolo ? (ensureHoloSprite(u.id) || art(u.id)) : '';
     inner += `
-      <div class="zone-card ${holoCls} ${highLevel ? 'aura-high' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
-        ${hidden ? cardBack('defense-back') : cardImage(u.id, posCls)}
+      <div class="zone-card ${isHolo ? 'has-holo' : ''} ${highLevel ? 'aura-high' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
+        ${hidden ? cardBack('defense-back') : cardImage(u.id, `card-pedestal ${posCls}`)}
       </div>
+      ${isHolo ? `
+        <div class="holo-projection ${u.position === 'defense' ? 'def-stance' : 'atk-stance'} ${isSummoned ? 'summoning' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
+          <span class="holo-beam"></span>
+          <img class="holo-sprite" data-holo="${u.id}" src="${holoSrc}" alt="" draggable="false">
+        </div>
+      ` : ''}
       ${hidden
         ? `<span class="zone-badge set">ÚP</span>`
         : `<div class="zone-plate ${u.position}">
@@ -1138,6 +1303,9 @@ function render() {
   else renderH5();
 
   bindDuelEvents();
+  if (fx?.attacker && fx?.target) {
+    requestAnimationFrame(runAttackFlight);
+  }
 }
 
 function bindDuelEvents() {
@@ -1332,7 +1500,7 @@ function scheduleCPU() {
     render();
     if (hadFx) {
       clearTimeout(timer);
-      timer = setTimeout(scheduleCPU, 820);
+      timer = setTimeout(scheduleCPU, 1020);
     } else {
       scheduleCPU();
     }

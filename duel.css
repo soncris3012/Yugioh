@@ -205,24 +205,34 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
 
 .dash-hero {
   position: relative;
-  height: min(470px, calc(100dvh - 120px));
+  height: min(490px, calc(100dvh - 115px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hero-duelist-stand {
+  position: absolute;
+  left: -8px;
+  bottom: 0;
+  width: clamp(230px, 24vw, 330px);
+  z-index: 4;
+  pointer-events: none;
+}
+.hero-stand-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 0 26px rgba(87, 199, 255, .36)) drop-shadow(0 18px 30px rgba(0, 0, 0, .86));
+}
+.hero-showcase {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  margin-left: clamp(140px, 15vw, 220px);
   display: flex;
   align-items: center;
   justify-content: center;
   perspective: 1100px;
-}
-.hero-duelist-stand {
-  position: absolute;
-  left: 4%;
-  bottom: 12%;
-  width: clamp(110px, 14vw, 175px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2px solid rgba(240, 196, 100, .75);
-  box-shadow: 0 0 36px rgba(87, 199, 255, .45), 0 18px 40px rgba(0, 0, 0, .7);
-  z-index: 4;
-  opacity: .94;
 }
 .dash-hero-title {
   position: absolute;
@@ -572,7 +582,13 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
   border: 2px solid rgba(255, 220, 130, .8);
   box-shadow: 0 0 14px rgba(0, 0, 0, .6);
 }
-.duelist-svg { display: block; width: 100%; height: 100%; }
+.duelist-svg, .duelist-portrait {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
 
 .banner-info { flex: 1; min-width: 0; }
 .hud-banner.opponent .banner-info { text-align: right; }
@@ -1515,7 +1531,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
 @media (max-width: 1100px) {
   .dash-stage { grid-template-columns: 1fr 340px; padding: 8px 16px 16px; gap: 12px; }
   .dash-hero { height: 390px; }
-  .hero-duelist-stand { width: 104px; left: 2%; bottom: 14%; }
+  .hero-duelist-stand { width: clamp(165px, 21vw, 220px); left: -8px; bottom: 0; }
+  .hero-showcase { margin-left: 110px; }
   .hero-card { width: 148px; }
   .hero-card.card-l { transform: translateX(-82px) translateY(8px) rotate(-13deg) scale(.86); }
   .hero-card.card-r { transform: translateX(82px) translateY(8px) rotate(13deg) scale(.82); }
@@ -1539,11 +1556,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
   .dash-stat-pills { display: none; }
   .circle-btn { width: 42px; height: 42px; }
   .dash-stage { grid-template-columns: 1fr; padding: 6px 12px 20px; gap: 8px; }
-  .dash-hero { height: 255px; }
-  .hero-duelist-stand { width: 78px; left: 2%; bottom: 20%; }
-  .hero-card { width: 132px; }
-  .hero-card.card-l { transform: translateX(-82px) translateY(8px) rotate(-13deg) scale(.86); }
-  .hero-card.card-r { transform: translateX(82px) translateY(8px) rotate(13deg) scale(.82); }
+  .dash-hero { height: 265px; }
+  .hero-duelist-stand { width: clamp(118px, 30vw, 150px); left: 0; bottom: 6px; }
+  .hero-showcase { margin-left: 74px; }
+  .hero-card { width: 112px; }
+  .hero-card.card-l { transform: translateX(-64px) translateY(8px) rotate(-12deg) scale(.85); }
+  .hero-card.card-r { transform: translateX(64px) translateY(8px) rotate(12deg) scale(.82); }
   .hex-cluster { transform: scale(.86); height: 315px; }
 
   .duel-screen { height: auto; min-height: 100dvh; overflow-y: auto; padding: 8px; gap: 8px; }
@@ -1595,7 +1613,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
 }
 
 @media (max-width: 520px) {
-  .dash-profile { padding: 4px 10px 4px 4px; }
+  .dash-profile { padding: 4px 20px 4px 5px; }
   .dash-avatar { width: 34px; height: 34px; }
   .dash-user b { font-size: 14px; }
   .circle-btn small { display: none; }

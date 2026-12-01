@@ -155,40 +155,11 @@ const icons = {
   eye: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>`
 };
 
-const avatarHero = `
-<svg viewBox="0 0 80 80" class="duelist-svg" aria-hidden="true">
-  <defs>
-    <linearGradient id="hbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f3e78"/><stop offset="1" stop-color="#061834"/></linearGradient>
-    <linearGradient id="hgold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe494"/><stop offset="1" stop-color="#c48a28"/></linearGradient>
-  </defs>
-  <rect width="80" height="80" fill="url(#hbg)"/>
-  <circle cx="40" cy="38" r="30" fill="#1d65ba" opacity=".28"/>
-  <path d="M16 80c3-18 14-24 24-24s21 6 24 24z" fill="#10294d" stroke="#5cb8ff" stroke-width="1.5"/>
-  <path d="M31 58l9 14 9-14" fill="none" stroke="url(#hgold)" stroke-width="2.5"/>
-  <polygon points="40,61 36,68 44,68" fill="url(#hgold)"/>
-  <path d="M24 38c0 12 7 19 16 19s16-7 16-19c0-10-7-17-16-17s-16 7-16 17z" fill="#f3d2b6"/>
-  <path d="M18 39l-5-14 11 4 4-15 11 10 8-12 5 14 12-5-5 16c-4-9-11-14-19-14s-16 5-22 16z" fill="#161b2d"/>
-  <path d="M24 26l5 6 4-8 6 7 7-8 4 8 6-6" fill="none" stroke="#ffd86b" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M30 37h6M44 37h6" stroke="#182235" stroke-width="2.2" stroke-linecap="round"/>
-  <circle cx="33" cy="39" r="1.6" fill="#2c7be5"/>
-  <circle cx="47" cy="39" r="1.6" fill="#2c7be5"/>
-</svg>`;
+const avatarHero = `<img class="duelist-portrait" src="/avatar-hero.webp?v=8" alt="Duelist Hero">`;
 
-const avatarRival = `
-<svg viewBox="0 0 80 80" class="duelist-svg" aria-hidden="true">
-  <defs>
-    <linearGradient id="rbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#691222"/><stop offset="1" stop-color="#1e070e"/></linearGradient>
-  </defs>
-  <rect width="80" height="80" fill="url(#rbg)"/>
-  <circle cx="40" cy="38" r="30" fill="#d9384a" opacity=".22"/>
-  <path d="M14 80c4-19 15-24 26-24s22 5 26 24z" fill="#1a1f30" stroke="#ff6b7a" stroke-width="1.5"/>
-  <path d="M28 56l12 18 12-18" fill="#591220" stroke="#e4b363" stroke-width="1.6"/>
-  <path d="M25 38c0 12 7 19 15 19s15-7 15-19c0-10-6-16-15-16s-15 6-15 16z" fill="#eed0ba"/>
-  <path d="M20 42c-2-15 6-27 20-27 15 0 23 11 20 27-3-8-9-13-16-14l-5 7-4-7c-7 1-12 6-15 14z" fill="#4f3528"/>
-  <path d="M29 36l8 2M51 36l-8 2" stroke="#1e1518" stroke-width="2.2" stroke-linecap="round"/>
-  <circle cx="33" cy="39" r="1.6" fill="#0d8299"/>
-  <circle cx="47" cy="39" r="1.6" fill="#0d8299"/>
-</svg>`;
+const avatarRival = `<img class="duelist-portrait" src="/avatar-rival.webp?v=8" alt="Shadow Duelist">`;
+
+const heroStand = `<img class="hero-stand-img" src="/hero-duelist.webp?v=8" alt="Duelist Hero">`;
 
 const slashSvg = `
 <svg viewBox="0 0 120 120" class="slash-svg" aria-hidden="true">
@@ -262,23 +233,25 @@ function home() {
 
       <main class="dash-stage">
         <section class="dash-hero" aria-label="Nhân vật và lá bài tiêu biểu">
-          <div class="summon-halo"></div>
-          <div class="hero-duelist-stand" aria-hidden="true">${avatarHero}</div>
-          <button class="hero-card card-l rarity-ur" data-inspect="46986414">
-            <span class="rarity-pill ur">UR</span>
-            ${cardImage(46986414)}
-          </button>
-          <button class="hero-card card-c rarity-ur" data-inspect="89631139">
-            <span class="rarity-pill ur">UR</span>
-            ${cardImage(89631139)}
-          </button>
-          <button class="hero-card card-r rarity-sr" data-inspect="70781052">
-            <span class="rarity-pill sr">SR</span>
-            ${cardImage(70781052)}
-          </button>
-          <div class="dash-hero-title">
-            <small>MASTER RULE 2020 · H5 &amp; WCS</small>
-            <h1>DUEL ARENA</h1>
+          <div class="hero-duelist-stand" aria-hidden="true">${heroStand}</div>
+          <div class="hero-showcase">
+            <div class="summon-halo"></div>
+            <button class="hero-card card-l rarity-ur" data-inspect="46986414">
+              <span class="rarity-pill ur">UR</span>
+              ${cardImage(46986414)}
+            </button>
+            <button class="hero-card card-c rarity-ur" data-inspect="89631139">
+              <span class="rarity-pill ur">UR</span>
+              ${cardImage(89631139)}
+            </button>
+            <button class="hero-card card-r rarity-sr" data-inspect="70781052">
+              <span class="rarity-pill sr">SR</span>
+              ${cardImage(70781052)}
+            </button>
+            <div class="dash-hero-title">
+              <small>MASTER RULE 2020 · H5 &amp; WCS</small>
+              <h1>DUEL ARENA</h1>
+            </div>
           </div>
         </section>
 

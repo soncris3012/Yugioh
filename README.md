@@ -1,6 +1,6 @@
 # Duel Arena · Classic Duels
 
-Web chơi một người với CPU, bộ bài khởi đầu 40 lá, kho Classic 235 lá có ảnh tự lưu (231 quái thú thường, 4 phép), cùng thư viện tra cứu 14.794 bản ghi từ Project Ignis. Ảnh cho kho tra cứu tải khi xem từ YGOPRODeck; bản ghi không có ảnh sẽ hiện mặt sau lá bài.
+Web chơi một người với CPU, bộ bài khởi đầu 40 lá, kho Classic gồm toàn bộ 733 quái thú thường trong CDB và 4 phép engine hỗ trợ (những ID thiếu ảnh sẽ được loại khi build), cùng thư viện tra cứu 14.794 bản ghi từ Project Ignis. Ảnh cho kho tra cứu tải khi xem từ YGOPRODeck; bản ghi không có ảnh sẽ hiện mặt sau lá bài.
 
 ## Chơi
 
@@ -8,7 +8,7 @@ Mở trang → Đấu ngay. Chọn bài trên tay để triệu hồi, đặt ú
 
 Deck Studio cho phép tạo/lưu bộ bài Classic 40–60 lá, tối đa 3 bản mỗi lá. Dùng deck đã lưu ở trang chủ để vào trận. Bộ bài lưu trong localStorage; có xuất YDK.
 
-Nút **Kho bài** mở thư viện toàn bộ 14.794 lá: tìm tên/mã, lọc quái thú/phép/bẫy, xem thông số, văn bản gốc và hướng dẫn tiếng Việt theo loại lá. Nhãn “Chơi được” chỉ dành cho 235 lá engine Classic hỗ trợ; các lá khác để tra cứu, không thể dùng trong trận. Giao diện bàn đấu tham khảo bố cục Yugi H5 trong video người dùng cung cấp, không dùng hình hoặc mã nguồn của game đó.
+Nút **Kho bài** mở thư viện toàn bộ 14.794 lá: tìm tên/mã, lọc quái thú/phép/bẫy, xem thông số, văn bản gốc và hướng dẫn tiếng Việt theo loại lá. Nhãn “Chơi được” theo danh sách lá có ảnh thực tế được build; các lá hiệu ứng khác để tra cứu, không thể dùng trong trận. Giao diện bàn đấu tham khảo bố cục Yugi H5 trong video người dùng cung cấp, không dùng hình hoặc mã nguồn của game đó.
 
 ## Phạm vi
 
@@ -19,6 +19,8 @@ Engine tự viết hỗ trợ quái thú thường, ATK/DEF, đặt úp/lật, v
 Node 20+; `npm run build`. Metadata trong `cards-data.json` được trích từ Project Ignis BabelCDB. Build tải ảnh từ YGOPRODeck CDN, bỏ qua ID có ảnh 404 và yêu cầu ít nhất 200 lá có hình thật trước khi xuất `dist`. Lỗi mạng khác làm build thất bại.
 
 Để tạo lại `catalog-data.json` từ cơ sở dữ liệu: `python3 scripts/export-catalog.py /path/to/cards.cdb`. File CDB nguồn không được đưa vào repo; JSON đã xuất được commit để Vercel build trực tiếp.
+
+Để tái tạo danh sách Classic: `python3 scripts/import-cdb.py /path/to/cards.cdb /tmp/cards.json` rồi `python3 scripts/make-classic-catalog.py /tmp/cards.json`. Build sẽ kiểm tra ảnh và chỉ phát hành lá có artwork. Không nên đưa quái hiệu ứng, bẫy, Extra Deck vào trận trước khi có engine luật tương ứng.
 
 `node --test duel-core.test.js` kiểm tra 14 tình huống: lượt đầu, người đi sau, hiến tế, đổi thế, ATK/DEF, mộ, LP, phép, bỏ bài và CPU.
 

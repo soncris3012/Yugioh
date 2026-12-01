@@ -18,7 +18,6 @@ let deckChoice = 'starter';
 const art = id => `/cards/${id}.jpg`;
 const cardImage = (id, cls = '') => `<img class="${cls}" src="${art(id)}" alt="${esc(cards[id]?.name)}" draggable="false">`;
 const cardBack = (cls = '') => `<img class="card-back ${cls}" src="/card-back.svg" alt="Mặt sau lá bài" draggable="false">`;
-const phaseNames = { main1: 'MAIN 1', battle: 'BATTLE', main2: 'MAIN 2', end: 'END' };
 const spellShort = {
   84257639: 'Hồi 1000 LP cho bản thân.',
   19523799: 'Gây 800 sát thương LP cho đối thủ.',
@@ -33,7 +32,9 @@ const icons = {
   catalog: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H4z"/><path d="M20 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z"/></svg>`,
   log: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>`,
   help: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.9.4-1 .9-1 1.7"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>`,
+  flag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>`,
   grave: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 20v-9a5 5 0 0 1 10 0v9"/><path d="M4 20h16"/><path d="M12 8v5M9.5 10.5h5"/></svg>`,
+  banish: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M7.5 16.5l9-9"/></svg>`,
   sword: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4.5L19.5 4.5 19.5 9.5 9 20 4 15z"/><path d="M6.5 17.5L3 21"/><path d="M11 9l4 4"/></svg>`
 };
 
@@ -77,7 +78,14 @@ function getSavedDeckInfo() {
     const saved = JSON.parse(localStorage.getItem('yugioh-deck-v1'));
     if (!saved?.main) return null;
     const errors = validateDeck(saved.main, cards);
-    return { name: saved.name || 'Bộ bài đã lưu', main: saved.main, valid: errors.length === 0, error: errors[0] || '' };
+    return {
+      name: saved.name || 'Bộ bài đã lưu',
+      main: saved.main,
+      extra: Array.isArray(saved.extra) ? saved.extra : [],
+      side: Array.isArray(saved.side) ? saved.side : [],
+      valid: errors.length === 0,
+      error: errors[0] || ''
+    };
   } catch {
     return null;
   }
@@ -98,29 +106,29 @@ function home() {
           <span class="brand-gem">✦</span>
           <div>
             <b>DUEL ARENA</b>
-            <small>YU-GI-OH! CLASSIC</small>
+            <small>MASTER RULE 2020</small>
           </div>
         </a>
         <nav class="home-nav">
           <button class="nav-pill" data-deck>${icons.deck}<span>Deck Studio</span></button>
           <button class="nav-pill" data-catalog>${icons.catalog}<span>Kho bài</span></button>
-          <button class="nav-pill icon-only" data-guide aria-label="Luật chơi">${icons.help}</button>
+          <button class="nav-pill icon-only" data-guide aria-label="Luật chuẩn">${icons.help}</button>
         </nav>
       </header>
 
       <main class="home-stage">
         <section class="home-panel">
-          <div class="title-badge">DUEL MONSTERS · H5 ARENA</div>
+          <div class="title-badge">YU-GI-OH! · MASTER RULE ARENA</div>
           <h1 class="game-title">DUEL<span>ARENA</span></h1>
 
           <div class="deck-switch" role="group" aria-label="Chọn bộ bài">
             <button class="switch-chip ${deckChoice === 'starter' ? 'active' : ''}" data-pick-deck="starter">
               <b>Bộ bài khởi đầu</b>
-              <small>40 lá · Blue-Eyes / Dark Magician</small>
+              <small>Main 40 · Blue-Eyes / Dark Magician</small>
             </button>
             <button class="switch-chip ${deckChoice === 'saved' ? 'active' : ''}" data-pick-deck="saved">
               <b>${saved ? esc(saved.name) : 'Deck cá nhân'}</b>
-              <small>${saved ? (saved.valid ? `${saved.main.length} lá · Sẵn sàng` : `${saved.main.length} lá · Cần đủ 40–60`) : 'Chưa lưu · Mở Deck Studio'}</small>
+              <small>${saved ? (saved.valid ? `Main ${saved.main.length} · Extra ${saved.extra.length} · Side ${saved.side.length}` : `${saved.main.length} lá · Cần đủ 40–60`) : 'Chưa lưu · Mở Deck Studio'}</small>
             </button>
           </div>
 
@@ -137,7 +145,8 @@ function home() {
 
           <div class="arena-pills">
             <span>LP 8000</span>
-            <span>5 Ô QUÁI THÚ</span>
+            <span>EMZ · MMZ · STZ</span>
+            <span>6 PHASE</span>
             <span>VS CPU</span>
           </div>
           ${notice ? `<p class="home-notice">${esc(notice)}</p>` : ''}
@@ -185,9 +194,9 @@ function home() {
         home();
         return;
       }
-      start(info.main);
+      start(info.main, info.extra);
     } else {
-      start(STARTER);
+      start(STARTER, []);
     }
   };
 
@@ -196,9 +205,9 @@ function home() {
   });
 }
 
-function start(deck = STARTER) {
+function start(deck = STARTER, extraDeck = []) {
   clearTimeout(timer);
-  game = createDuel(cards, [deck, STARTER]);
+  game = createDuel(cards, [deck, STARTER], Math.random, [extraDeck, []]);
   selection = null;
   tributes = [];
   logOpen = false;
@@ -212,26 +221,59 @@ function bindCommon() {
   app.querySelectorAll('[data-catalog]').forEach(el => el.onclick = openCatalog);
   app.querySelectorAll('[data-deck]').forEach(el => el.onclick = openDeckEditor);
   app.querySelectorAll('[data-guide]').forEach(el => el.onclick = guide);
-  app.querySelectorAll('[data-new]').forEach(el => el.onclick = () => start(deckChoice === 'saved' ? (getSavedDeckInfo()?.main || STARTER) : STARTER));
+  app.querySelectorAll('[data-new]').forEach(el => el.onclick = () => {
+    const info = deckChoice === 'saved' ? getSavedDeckInfo() : null;
+    start(info?.valid ? info.main : STARTER, info?.valid ? info.extra : []);
+  });
 }
 
 function guide() {
   dialog(`
-    <span class="eyebrow">LUẬT ĐẤU CƠ BẢN</span>
-    <h2>Tóm tắt nhanh</h2>
-    <ul class="rules-list">
-      <li><b>Triệu hồi thường:</b> 1 lần mỗi lượt ở Main Phase. Cấp 1–4 trực tiếp, cấp 5–6 hiến tế 1 quái, cấp 7+ hiến tế 2 quái.</li>
-      <li><b>Tư thế:</b> Tấn công đứng dọc (so ATK); phòng thủ nằm ngang hoặc đặt úp (so DEF). Đánh thắng DEF không mất LP.</li>
-      <li><b>Lượt đầu:</b> Người đi trước không rút thêm bài và không vào Battle Phase ở lượt 1.</li>
-      <li><b>Cuối lượt:</b> Tối đa 6 lá trên tay; thừa phải bỏ xuống mộ.</li>
-    </ul>
+    <span class="eyebrow">CHUẨN MASTER RULE 2020 &amp; KONAMI</span>
+    <h2>Quy chuẩn thi đấu</h2>
+    <div class="rules-grid">
+      <div class="rule-card">
+        <h3>1. Bộ bài</h3>
+        <ul>
+          <li><b>Main Deck:</b> 40–60 lá (Quái thú, Phép, Bẫy).</li>
+          <li><b>Extra Deck:</b> 0–15 lá (Fusion, Synchro, Xyz, Link).</li>
+          <li><b>Side Deck:</b> 0–15 lá (đổi 1:1 giữa các ván BO3).</li>
+          <li><b>Giới hạn:</b> Tối đa 3 bản cùng tên trên tổng cả 3 phần (Cấm: 0 · Giới hạn: 1 · Bán giới hạn: 2).</li>
+        </ul>
+      </div>
+      <div class="rule-card">
+        <h3>2. Sơ đồ Bàn đấu &amp; Cột</h3>
+        <ul>
+          <li><b>EMZ 1 &amp; EMZ 2:</b> Nằm giữa sân, thẳng hàng dọc với <b>Cột 2</b> (MMZ 2 / STZ 2) và <b>Cột 4</b> (MMZ 4 / STZ 4).</li>
+          <li><b>MMZ 1–5:</b> Tối đa 5 quái thú chính (công đặt dọc, thủ/úp xoay ngang 90°).</li>
+          <li><b>STZ 1–5:</b> 5 ô Phép/Bẫy; <b>STZ 1 (P)</b> &amp; <b>STZ 5 (P)</b> kiêm Pendulum Zones.</li>
+          <li><b>Rìa sân:</b> Field Spell, Extra Deck, Main Deck, Mộ (GY ngửa) và Banish đặt tách biệt ngoài thảm.</li>
+        </ul>
+      </div>
+      <div class="rule-card">
+        <h3>3. Lượt chơi (6 Phase) &amp; Triệu hồi</h3>
+        <ul>
+          <li><b>Khởi đầu:</b> 8000 LP · Rút 5 lá. Người đi trước bỏ qua rút bài và không có Battle Phase ở lượt 1.</li>
+          <li><b>6 Phase:</b> Draw (DP) → Standby (SP) → Main 1 (MP1) → Battle (BP) → Main 2 (MP2) → End (EP).</li>
+          <li><b>Normal Summon:</b> 1 lần/lượt. Lv 1–4 trực tiếp · Lv 5–6 hiến tế 1 · Lv 7+ hiến tế 2.</li>
+          <li><b>Cuối lượt:</b> Giới hạn 6 lá trên tay; thừa phải bỏ xuống Mộ.</li>
+        </ul>
+      </div>
+      <div class="rule-card">
+        <h3>4. Chiến đấu &amp; Điều kiện thắng</h3>
+        <ul>
+          <li>Đánh thẳng (Direct Attack) khi sân đối thủ không có quái thú.</li>
+          <li>Thắng: LP đối thủ về 0, đối thủ hết bài khi rút (Deck Out), hoặc đối thủ Đầu hàng.</li>
+        </ul>
+      </div>
+    </div>
   `);
 }
 
 function dialog(html) {
   const d = document.createElement('div');
   d.className = 'modal';
-  d.innerHTML = `<section class="modal-body"><button class="close" aria-label="Đóng">×</button>${html}</section>`;
+  d.innerHTML = `<section class="modal-body" role="dialog" aria-modal="true"><button class="close" aria-label="Đóng">×</button>${html}</section>`;
   document.body.append(d);
   d.querySelector('.close').onclick = () => d.remove();
   d.onclick = e => { if (e.target === d) d.remove(); };
@@ -260,7 +302,7 @@ function canSummonSelected() {
   return c?.type === 'Normal Monster' && !game.players[0].normalUsed && c.level >= 5;
 }
 
-function zone(u, p, i) {
+function mmzSlot(u, p, i) {
   const s = game;
   const hidden = u?.position === 'set';
   const selected = selection?.kind === 'field' && selection.p === p && selection.index === i;
@@ -280,7 +322,7 @@ function zone(u, p, i) {
       ${hidden
         ? `<span class="zone-badge set">ÚP</span>`
         : `<div class="zone-plate ${u.position}">
-            <span class="stars">★${c.level}</span>
+            <span class="lv-stars">★${c.level}</span>
             <span class="vals"><b class="atk">${c.atk}</b><em>/</em><b class="def">${c.def}</b></span>
           </div>`
       }
@@ -288,11 +330,11 @@ function zone(u, p, i) {
       ${isTribute ? '<span class="tribute-tag">HIẾN TẾ</span>' : ''}
     `;
   } else {
-    inner += `<span class="zone-id">0${i + 1}</span>`;
+    inner += `<span class="zone-tag">MMZ ${i + 1}</span>`;
   }
 
   const cls = [
-    'zone',
+    'zone mmz',
     u ? 'filled' : 'empty',
     selected ? 'selected' : '',
     isTribute ? 'tribute' : '',
@@ -300,7 +342,60 @@ function zone(u, p, i) {
     isReadyAttacker ? 'ready-atk' : ''
   ].filter(Boolean).join(' ');
 
-  return `<button class="${cls}" data-zone="${p},${i}" aria-label="${hidden ? 'Quái thú úp' : u ? esc(c.name) : `Ô ${i + 1}`}">${inner}</button>`;
+  return `<button class="${cls}" data-zone="${p},${i}" aria-label="${hidden ? 'Quái thú úp' : u ? esc(c.name) : `MMZ ${i + 1} ${p ? 'đối thủ' : 'của bạn'}`}">${inner}</button>`;
+}
+
+function stzSlot(u, p, i) {
+  const isPendulum = i === 0 || i === 4;
+  const selected = selection?.kind === 'stz' && selection.p === p && selection.index === i;
+  const label = isPendulum ? `STZ ${i + 1} (P)` : `STZ ${i + 1}`;
+  let inner = `<span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span>`;
+  if (u) {
+    inner += `
+      <div class="zone-card stz-card">
+        ${u.faceDown ? cardBack('stz-back') : cardImage(u.id)}
+      </div>
+      <span class="zone-badge ${u.faceDown ? 'set' : 'spell-on'}">${u.faceDown ? 'ÚP' : 'PHÉP'}</span>
+    `;
+  } else {
+    inner += `<span class="zone-tag ${isPendulum ? 'pendulum' : ''}">${isPendulum ? '◇ ' : ''}${label}</span>`;
+  }
+  return `<button class="zone stz ${u ? 'filled' : 'empty'} ${isPendulum ? 'pendulum-slot' : ''} ${selected ? 'selected' : ''}" data-stz="${p},${i}" aria-label="${label} ${p ? 'đối thủ' : 'của bạn'}">${inner}</button>`;
+}
+
+function auxZone(kind, p, count = 0, topCard = null) {
+  if (kind === 'main-deck') {
+    return `
+      <div class="mat-aux deck-zone ${p ? 'opp' : 'self'}" title="Main Deck (${count})">
+        <div class="aux-stack">${count > 0 ? cardBack('aux-back') : '<span class="aux-empty">0</span>'}</div>
+        <span class="aux-label">DECK <b>${count}</b></span>
+      </div>
+    `;
+  }
+  if (kind === 'extra-deck') {
+    return `
+      <button class="mat-aux extra-zone ${p ? 'opp' : 'self'}" ${!p ? 'data-extra="0"' : ''} title="Extra Deck (${count})">
+        <div class="aux-stack extra-back">${count > 0 ? cardBack('aux-back') : '<span>EXTRA</span>'}</div>
+        <span class="aux-label">EXTRA <b>${count}</b></span>
+      </button>
+    `;
+  }
+  if (kind === 'field-spell') {
+    return `
+      <div class="mat-aux field-zone ${p ? 'opp' : 'self'}" title="Field Spell Zone">
+        <span class="aux-tag">FIELD</span>
+      </div>
+    `;
+  }
+  if (kind === 'grave') {
+    return `
+      <button class="mat-aux gy-zone ${p ? 'opp' : 'self'}" data-grave="${p}" title="Nghĩa địa / Mộ (${count})">
+        ${topCard ? cardImage(topCard.id, 'gy-top') : icons.grave}
+        <span class="aux-label">MỘ <b>${count}</b></span>
+      </button>
+    `;
+  }
+  return '';
 }
 
 function handCardHTML(u, isDiscard) {
@@ -324,21 +419,28 @@ function handCardHTML(u, isDiscard) {
 
 function detail() {
   if (!selection) return '';
-  const u = selection.kind === 'hand'
-    ? game.players[0].hand.find(x => x.uid === selection.uid)
-    : game.players[selection.p].field[selection.index];
+  let u = null;
+  if (selection.kind === 'hand') {
+    u = game.players[0].hand.find(x => x.uid === selection.uid);
+  } else if (selection.kind === 'field') {
+    u = game.players[selection.p].field[selection.index];
+  } else if (selection.kind === 'stz') {
+    u = game.players[selection.p].stz[selection.index];
+  }
   if (!u) return '';
 
-  const isEnemySet = selection.kind === 'field' && selection.p === 1 && u.position === 'set';
-  if (isEnemySet) {
+  const isEnemyHidden = (selection.kind === 'field' && selection.p === 1 && u.position === 'set')
+    || (selection.kind === 'stz' && selection.p === 1 && u.faceDown);
+
+  if (isEnemyHidden) {
     return `
       <aside class="card-inspector">
         <button class="inspector-close" data-close-info aria-label="Đóng">×</button>
         <div class="inspector-art">${cardBack()}</div>
         <div class="inspector-meta">
-          <small class="card-type">QUÁI THÚ ÚP · ĐỐI THỦ</small>
+          <small class="card-type">LÁ ÚP · ĐỐI THỦ</small>
           <h2>Lá bài đang úp</h2>
-          <p class="effect-text">Đang ở tư thế phòng thủ úp.</p>
+          <p class="effect-text">Chưa được lật ngửa trên bàn đấu.</p>
         </div>
       </aside>
     `;
@@ -348,7 +450,8 @@ function detail() {
   const main = ['main1', 'main2'].includes(game.phase);
   const myTurn = game.active === 0;
   const isSpell = c.type !== 'Normal Monster';
-  const isMySet = selection.kind === 'field' && selection.p === 0 && u.position === 'set';
+  const isMySetMonster = selection.kind === 'field' && selection.p === 0 && u.position === 'set';
+  const isMySetSpell = selection.kind === 'stz' && selection.p === 0 && u.faceDown;
 
   let actions = '';
   if (selection.kind === 'hand' && myTurn && main) {
@@ -365,8 +468,16 @@ function detail() {
         </div>
       `;
     } else {
-      actions = `<button class="btn-activate" data-spell>KÍCH HOẠT PHÉP</button>`;
+      const noStz = !game.players[0].stz.includes(null);
+      actions = `
+        <div class="action-pair">
+          <button class="btn-summon" data-spell ${noStz ? 'disabled' : ''}>KÍCH HOẠT</button>
+          <button class="btn-set" data-set-spell ${noStz ? 'disabled' : ''}>ÚP STZ</button>
+        </div>
+      `;
     }
+  } else if (selection.kind === 'stz' && selection.p === 0 && myTurn && main) {
+    actions = `<button class="btn-activate" data-spell-stz="${selection.index}">KÍCH HOẠT PHÉP</button>`;
   } else if (selection.kind === 'field' && selection.p === 0 && myTurn) {
     if (main) {
       const canFlip = u.placedTurn !== game.turn && u.changedTurn !== game.turn && !u.attacked;
@@ -384,7 +495,7 @@ function detail() {
       <button class="inspector-close" data-close-info aria-label="Đóng">×</button>
       <div class="inspector-art">${cardImage(u.id)}</div>
       <div class="inspector-meta">
-        <small class="card-type">${isMySet ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP THUẬT' : `QUÁI THÚ · ★${c.level}`}</small>
+        <small class="card-type">${isMySetMonster || isMySetSpell ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP THUẬT' : `QUÁI THÚ · ★${c.level}`}</small>
         <h2>${esc(c.name)}</h2>
         ${c.atk != null ? `<div class="inspector-stats"><span class="atk">ATK <b>${c.atk}</b></span><span class="def">DEF <b>${c.def}</b></span></div>` : ''}
         <p class="effect-text">${esc(spellShort[c.id] || c.desc)}</p>
@@ -397,7 +508,7 @@ function detail() {
 function orbControl() {
   const s = game;
   const me = s.players[0];
-  if (s.winner !== null) return { label: 'KẾT THÚC', action: null, disabled: true, cls: 'done' };
+  if (s.winner !== null) return { label: 'XONG', action: null, disabled: true, cls: 'done' };
   if (s.active === 1) return { label: 'CPU', action: null, disabled: true, cls: 'cpu' };
   if (s.phase === 'end') return { label: `BỎ ${Math.max(0, me.hand.length - 6)}`, action: null, disabled: true, cls: 'warn' };
   if (s.phase === 'main1' && s.turn > 1) return { label: 'BATTLE', action: 'battle', disabled: false, cls: 'battle' };
@@ -412,6 +523,19 @@ function render() {
   const canDirectBanner = s.active === 0 && s.phase === 'battle' && selection?.kind === 'field' && selection.p === 0 && !cpu.field.some(Boolean) && me.field[selection.index]?.position === 'attack' && !me.field[selection.index]?.attacked;
   const attackerAtk = canDirectBanner ? cards[me.field[selection.index].id].atk : 0;
 
+  // Opponent rows mirror 180deg horizontally: indices 4, 3, 2, 1, 0
+  const cpuOrder = [4, 3, 2, 1, 0];
+  const playerOrder = [0, 1, 2, 3, 4];
+
+  const phases = [
+    { key: 'draw', label: 'DP' },
+    { key: 'standby', label: 'SP' },
+    { key: 'main1', label: 'MP1' },
+    { key: 'battle', label: 'BP' },
+    { key: 'main2', label: 'MP2' },
+    { key: 'end', label: 'EP' }
+  ];
+
   app.innerHTML = `
     <div class="duel-screen ${selection ? 'has-inspector' : ''}">
       <div class="stars"></div>
@@ -424,17 +548,8 @@ function render() {
             <button class="hud-icon" data-deck title="Deck Studio" aria-label="Deck Studio">${icons.deck}</button>
             <button class="hud-icon" data-catalog title="Kho bài" aria-label="Kho bài">${icons.catalog}</button>
             <button class="hud-icon ${logOpen ? 'active' : ''}" data-log-toggle title="Nhật ký trận" aria-label="Nhật ký trận">${icons.log}</button>
-            <button class="hud-icon" data-guide title="Luật cơ bản" aria-label="Luật cơ bản">${icons.help}</button>
-          </div>
-          <div class="cpu-piles">
-            <div class="pile-mini deck" title="Bộ bài đối thủ">
-              ${cardBack()}
-              <b>${cpu.deck.length}</b>
-            </div>
-            <button class="pile-mini grave" data-grave="1" title="Mộ đối thủ">
-              ${icons.grave}
-              <b>${cpu.grave.length}</b>
-            </button>
+            <button class="hud-icon" data-guide title="Luật chuẩn" aria-label="Luật chuẩn">${icons.help}</button>
+            <button class="hud-icon danger" data-surrender title="Đầu hàng" aria-label="Đầu hàng" ${s.winner !== null ? 'disabled' : ''}>${icons.flag}</button>
           </div>
         </div>
 
@@ -462,25 +577,65 @@ function render() {
       ${notice ? `<div class="duel-toast" role="status">${esc(notice)}</div>` : ''}
 
       <main class="arena-stage">
-        <div class="duel-board">
-          <div class="zone-row cpu-row">
-            ${cpu.field.map((u, i) => zone(u, 1, i)).join('')}
-            ${canDirectBanner ? `<button class="direct-overlay" data-direct>${icons.sword}<span>TẤN CÔNG TRỰC TIẾP · -${attackerAtk} LP</span></button>` : ''}
-          </div>
+        <div class="board-wrap">
+          <button class="banish-out opp" data-banish="1" title="Khu vực Loại bỏ (Đối thủ)">
+            ${icons.banish}
+            <span>BANISH</span>
+            <b>${cpu.banish.length}</b>
+          </button>
 
-          <div class="phase-bar">
-            <span class="turn-chip ${s.active === 0 ? 'mine' : 'foe'}">LƯỢT ${s.turn} · ${s.active === 0 ? 'BẠN' : 'CPU'}</span>
-            <div class="phase-pills">
-              ${Object.entries(phaseNames).map(([key, label]) => {
-                const disabled = s.active !== 0 || key === 'main1' || s.winner !== null || (key === 'battle' && (s.turn === 1 || s.phase !== 'main1')) || (key === 'main2' && s.phase !== 'battle') || (key === 'end' && s.phase === 'end');
-                return `<button data-phase="${key}" class="${s.phase === key ? 'current' : ''}" ${disabled ? 'disabled' : ''}>${label}</button>`;
-              }).join('')}
+          <div class="duel-board" aria-label="Bàn đấu chuẩn Master Rule">
+            <!-- Row 1: Opponent Backrow (MainDeck B | STZ 5..1 | Extra B) -->
+            ${auxZone('main-deck', 1, cpu.deck.length)}
+            ${cpuOrder.map(i => stzSlot(cpu.stz[i], 1, i)).join('')}
+            ${auxZone('extra-deck', 1, cpu.extra.length)}
+
+            <!-- Row 2: Opponent Frontline (GY B | MMZ 5..1 | Field Spell B) -->
+            ${auxZone('grave', 1, cpu.grave.length, cpu.grave.at(-1))}
+            ${cpuOrder.map(i => mmzSlot(cpu.field[i], 1, i)).join('')}
+            ${auxZone('field-spell', 1)}
+
+            <!-- Row 3: Center EMZ Row (EMZ 1 aligned Col 2 / Opp MMZ 4; EMZ 2 aligned Col 4 / Opp MMZ 2) -->
+            <div class="emz-spacer side-l"><span>OPP</span></div>
+            <div class="emz-spacer"></div>
+            <div class="zone emz" aria-label="Extra Monster Zone 1"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 1</span></div>
+            <div class="center-core">
+              <span class="core-turn ${s.active === 0 ? 'mine' : 'foe'}">LƯỢT ${s.turn}</span>
+              <b>${s.active === 0 ? 'BẠN' : 'CPU'}</b>
+              ${canDirectBanner ? `<button class="direct-pill" data-direct>${icons.sword}<span>ĐÁNH THẲNG -${attackerAtk}</span></button>` : ''}
             </div>
+            <div class="zone emz" aria-label="Extra Monster Zone 2"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 2</span></div>
+            <div class="emz-spacer"></div>
+            <div class="emz-spacer side-r"><span>YOU</span></div>
+
+            <!-- Row 4: Player Frontline (Field Spell A | MMZ 1..5 | GY A) -->
+            ${auxZone('field-spell', 0)}
+            ${playerOrder.map(i => mmzSlot(me.field[i], 0, i)).join('')}
+            ${auxZone('grave', 0, me.grave.length, me.grave.at(-1))}
+
+            <!-- Row 5: Player Backrow (Extra A | STZ 1..5 | MainDeck A) -->
+            ${auxZone('extra-deck', 0, me.extra.length)}
+            ${playerOrder.map(i => stzSlot(me.stz[i], 0, i)).join('')}
+            ${auxZone('main-deck', 0, me.deck.length)}
           </div>
 
-          <div class="zone-row player-row">
-            ${me.field.map((u, i) => zone(u, 0, i)).join('')}
-          </div>
+          <button class="banish-out self" data-banish="0" title="Khu vực Loại bỏ (Bạn)">
+            ${icons.banish}
+            <span>BANISH</span>
+            <b>${me.banish.length}</b>
+          </button>
+        </div>
+
+        <div class="phase-strip" role="navigation" aria-label="6 Giai đoạn lượt đấu">
+          ${phases.map(ph => {
+            const isCurrent = s.phase === ph.key;
+            const clickable = s.active === 0 && s.winner === null && (
+              (ph.key === 'battle' && s.phase === 'main1' && s.turn > 1) ||
+              (ph.key === 'main2' && s.phase === 'battle') ||
+              (ph.key === 'end' && ['main1', 'battle', 'main2'].includes(s.phase))
+            );
+            return `<button class="phase-node ${isCurrent ? 'current' : ''}" ${clickable ? `data-phase="${ph.key}"` : 'disabled'}>${ph.label}</button>`;
+          }).join('')}
         </div>
       </main>
 
@@ -528,16 +683,6 @@ function render() {
               <span>${orb.label}</span>
             </button>
           </div>
-          <div class="player-piles">
-            <button class="grave-circle" data-grave="0" title="Mộ của bạn">
-              ${icons.grave}
-              <span>${me.grave.length}</span>
-            </button>
-            <div class="deck-stack" title="Bộ bài của bạn">
-              ${cardBack()}
-              <span>${me.deck.length}</span>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -563,6 +708,25 @@ function render() {
     el.onclick = () => { logOpen = !logOpen; render(); };
   });
 
+  app.querySelector('[data-surrender]')?.addEventListener('click', () => {
+    dialog(`
+      <span class="eyebrow">XÁC NHẬN</span>
+      <h2>Đầu hàng ván đấu?</h2>
+      <p style="color:#b7cde6;margin-bottom:18px;">Theo luật thi đấu, bạn có quyền tuyên bố đầu hàng ở bất kỳ thời điểm nào.</p>
+      <div class="result-actions">
+        <button class="btn-attack" id="confirm-surrender">XÁC NHẬN ĐẦU HÀNG</button>
+        <button class="btn-cyber" id="cancel-surrender">TIẾP TỤC ĐẤU</button>
+      </div>
+    `);
+    document.querySelector('#confirm-surrender').onclick = () => {
+      document.querySelector('.modal')?.remove();
+      execute({ type: 'surrender' });
+    };
+    document.querySelector('#cancel-surrender').onclick = () => {
+      document.querySelector('.modal')?.remove();
+    };
+  });
+
   app.querySelector('[data-close-info]')?.addEventListener('click', () => {
     selection = null;
     tributes = [];
@@ -570,7 +734,8 @@ function render() {
   });
 
   app.querySelector('[data-rematch]')?.addEventListener('click', () => {
-    start(deckChoice === 'saved' ? (getSavedDeckInfo()?.main || STARTER) : STARTER);
+    const info = deckChoice === 'saved' ? getSavedDeckInfo() : null;
+    start(info?.valid ? info.main : STARTER, info?.valid ? info.extra : []);
   });
 
   app.querySelectorAll('[data-hand]').forEach(b => {
@@ -622,12 +787,27 @@ function render() {
     };
   });
 
+  app.querySelectorAll('[data-stz]').forEach(b => {
+    b.onclick = () => {
+      const [p, i] = b.dataset.stz.split(',').map(Number);
+      if (!s.players[p].stz[i]) {
+        if (selection) { selection = null; tributes = []; render(); }
+        return;
+      }
+      selection = { kind: 'stz', p, index: i };
+      tributes = [];
+      render();
+    };
+  });
+
   app.querySelectorAll('[data-phase]').forEach(b => {
     b.onclick = () => execute({ type: 'phase', phase: b.dataset.phase });
   });
   app.querySelector('[data-summon]')?.addEventListener('click', () => execute({ type: 'summon', uid: selection.uid, tributes }));
   app.querySelector('[data-set]')?.addEventListener('click', () => execute({ type: 'summon', uid: selection.uid, tributes, set: true }));
   app.querySelector('[data-spell]')?.addEventListener('click', () => execute({ type: 'spell', uid: selection.uid }));
+  app.querySelector('[data-set-spell]')?.addEventListener('click', () => execute({ type: 'set_spell', uid: selection.uid }));
+  app.querySelector('[data-spell-stz]')?.addEventListener('click', e => execute({ type: 'spell', stzSlot: Number(e.currentTarget.dataset.spellStz) }));
   app.querySelector('[data-position]')?.addEventListener('click', () => execute({ type: 'position', slot: selection.index }));
   app.querySelectorAll('[data-direct]').forEach(el => {
     el.addEventListener('click', () => execute({ type: 'attack', from: selection.index, to: null }));
@@ -639,12 +819,37 @@ function render() {
       const list = s.players[idx].grave;
       dialog(`
         <span class="eyebrow">${idx === 0 ? 'BẠN' : 'ĐỐI THỦ'}</span>
-        <h2>Mộ bài (${list.length})</h2>
+        <h2>Nghĩa địa / Mộ (${list.length})</h2>
         <div class="grave-grid">
-          ${list.map(u => `<div class="grave-item">${cardImage(u.id)}<small>${esc(cards[u.id].name)}</small></div>`).join('') || '<p class="grave-empty">Mộ bài trống.</p>'}
+          ${list.slice().reverse().map(u => `<div class="grave-item">${cardImage(u.id)}<small>${esc(cards[u.id].name)}</small></div>`).join('') || '<p class="grave-empty">Mộ bài trống.</p>'}
         </div>
       `);
     };
+  });
+
+  app.querySelectorAll('[data-banish]').forEach(b => {
+    b.onclick = () => {
+      const idx = Number(b.dataset.banish);
+      const list = s.players[idx].banish;
+      dialog(`
+        <span class="eyebrow">${idx === 0 ? 'BẠN' : 'ĐỐI THỦ'}</span>
+        <h2>Khu vực Loại bỏ (${list.length})</h2>
+        <div class="grave-grid">
+          ${list.map(u => `<div class="grave-item">${cardImage(u.id)}<small>${esc(cards[u.id]?.name || u.id)}</small></div>`).join('') || '<p class="grave-empty">Chưa có lá bài bị loại bỏ.</p>'}
+        </div>
+      `);
+    };
+  });
+
+  app.querySelector('[data-extra]')?.addEventListener('click', () => {
+    const list = me.extra;
+    dialog(`
+      <span class="eyebrow">BẠN</span>
+      <h2>Extra Deck (${list.length})</h2>
+      <div class="grave-grid">
+        ${list.map(u => `<div class="grave-item">${cardImage(u.id)}<small>${esc(cards[u.id]?.name || u.id)}</small></div>`).join('') || '<p class="grave-empty">Extra Deck trống.</p>'}
+      </div>
+    `);
   });
 }
 

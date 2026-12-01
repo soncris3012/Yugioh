@@ -20,7 +20,7 @@ export async function openDeckEditor() {
     <section class="deck-editor" role="dialog" aria-modal="true" aria-label="Deck Studio">
       <header class="deck-top">
         <div>
-          <small>DUEL ARENA</small>
+          <small>DUEL ARENA · CHUẨN MASTER RULE</small>
           <h2>DECK STUDIO</h2>
         </div>
         <div class="deck-actions">
@@ -32,7 +32,11 @@ export async function openDeckEditor() {
       </header>
       <div class="deck-toolbar">
         <label>Tên bộ bài <input id="deck-name" maxlength="45" value="Bộ bài của tôi"></label>
-        <span id="deck-message" role="status">40–60 lá · Tối đa 3 bản mỗi lá</span>
+        <div class="target-toggle" role="group" aria-label="Vùng thêm bài">
+          <button type="button" class="active" data-target="auto">Main / Extra</button>
+          <button type="button" data-target="side">Side Deck</button>
+        </div>
+        <span id="deck-message" role="status">Main 40–60 · Extra 0–15 · Side 0–15 · Tối đa 3 bản</span>
       </div>
       <div class="deck-columns">
         <aside class="deck-preview">
@@ -45,8 +49,10 @@ export async function openDeckEditor() {
         <main class="deck-workspace">
           <div class="deck-section-title">MAIN DECK <b id="main-count">0 / 40–60</b></div>
           <div id="main-list" class="deck-grid"></div>
-          <div class="deck-section-title">EXTRA DECK <b id="extra-count">0 / 15</b></div>
+          <div class="deck-section-title">EXTRA DECK <b id="extra-count">0 / 0–15</b></div>
           <div id="extra-list" class="deck-grid"></div>
+          <div class="deck-section-title">SIDE DECK <b id="side-count">0 / 0–15</b></div>
+          <div id="side-list" class="deck-grid"></div>
         </main>
         <aside class="deck-browser">
           <div class="browser-head"><strong>KHO BÀI</strong><span id="card-count">Đang tải…</span></div>
@@ -76,16 +82,18 @@ export async function openDeckEditor() {
   const deck = {
     name: saved?.name || 'Bộ bài của tôi',
     main: Array.isArray(saved?.main) ? saved.main : [],
-    extra: Array.isArray(saved?.extra) ? saved.extra : []
+    extra: Array.isArray(saved?.extra) ? saved.extra : [],
+    side: Array.isArray(saved?.side) ? saved.side : []
   };
   q('#deck-name').value = deck.name;
-  let cards = [], byId = new Map();
+  let cards = [], byId = new Map(), addTarget = 'auto';
   const message = t => q('#deck-message').textContent = t;
   const close = () => root.remove();
 
   function renderDeck() {
-    for (const zone of ['main', 'extra']) {
-      q(`#${zone}-count`).textContent = `${deck[zone].length} / ${zone === 'main' ? '40–60' : '15'}`;
+    const limits = { main: '40–60', extra: '0–15', side: '0–15' };
+    for (const zone of ['main', 'extra', 'side']) {
+      q(`#${zone}-count`).textContent = `${deck[zone].length} / ${limits[zone]}`;
       q(`#${zone}-list`).innerHTML = deck[zone].map((id, i) => {
         const c = byId.get(id);
         return `<button class="deck-tile ${c?.type?.includes('Spell') ? 'spell' : c?.type?.includes('Trap') ? 'trap' : ''}" data-zone="${zone}" data-index="${i}" title="${escapeHTML(c?.name || id)}"><img src="/cards/${id}.jpg" alt="${escapeHTML(c?.name || id)}"><span>${escapeHTML(c?.name || id)}</span><small>${c?.atk != null ? 'ATK ' + c.atk : '●'}</small></button>`;
@@ -116,17 +124,24 @@ export async function openDeckEditor() {
   q('#deck-search').oninput = renderBrowser;
   q('#deck-type').onchange = renderBrowser;
   q('#deck-attr').onchange = renderBrowser;
+  root.querySelectorAll('[data-target]').forEach(btn => {
+    btn.onclick = () => {
+      addTarget = btn.dataset.target;
+      root.querySelectorAll('[data-target]').forEach(b => b.classList.toggle('active', b === btn));
+    };
+  });
 
   q('#card-list').onclick = e => {
     const el = e.target.closest('[data-id]');
     if (!el) return;
     const c = byId.get(Number(el.dataset.id));
     show(c);
-    const zone = extra(c) ? 'extra' : 'main', max = zone === 'extra' ? 15 : 60;
-    if (deck[zone].length >= max) { message(`${zone === 'extra' ? 'Extra' : 'Main'} Deck đã đầy.`); return; }
-    if ([...deck.main, ...deck.extra].filter(id => id === c.id).length >= 3) { message('Tối đa 3 bản mỗi lá.'); return; }
+    const zone = addTarget === 'side' ? 'side' : (extra(c) ? 'extra' : 'main');
+    const max = zone === 'main' ? 60 : 15;
+    if (deck[zone].length >= max) { message(`${zone.toUpperCase()} Deck đã đầy (${max}).`); return; }
+    if ([...deck.main, ...deck.extra, ...deck.side].filter(id => id === c.id).length >= 3) { message('Tối đa 3 bản cho mỗi lá (Main + Extra + Side).'); return; }
     deck[zone].push(c.id);
-    message(`+ ${c.name}`);
+    message(`+ ${c.name} → ${zone.toUpperCase()}`);
     renderDeck();
   };
 
@@ -145,6 +160,7 @@ export async function openDeckEditor() {
   q('#deck-starter').onclick = () => {
     deck.main = [...STARTER];
     deck.extra = [];
+    deck.side = [];
     q('#deck-name').value = 'Classic Starter';
     renderDeck();
     message('Đã nạp bộ khởi đầu (40 lá).');
@@ -154,11 +170,11 @@ export async function openDeckEditor() {
     deck.name = q('#deck-name').value.trim() || 'Bộ bài của tôi';
     localStorage.setItem(KEY, JSON.stringify(deck));
     window.dispatchEvent(new CustomEvent('yugioh-deck-updated'));
-    message(`Đã lưu “${deck.name}” (${deck.main.length} lá).`);
+    message(`Đã lưu “${deck.name}” (Main ${deck.main.length} · Extra ${deck.extra.length} · Side ${deck.side.length}).`);
   };
 
   q('#deck-export').onclick = () => {
-    const ydk = `#created by Duel Arena\n#main\n${deck.main.join('\n')}\n#extra\n${deck.extra.join('\n')}\n!side\n`;
+    const ydk = `#created by Duel Arena\n#main\n${deck.main.join('\n')}\n#extra\n${deck.extra.join('\n')}\n!side\n${deck.side.join('\n')}\n`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([ydk], { type: 'text/plain' }));
     a.download = (q('#deck-name').value.trim().replace(/[^\w -]/g, '') || 'deck') + '.ydk';
@@ -174,7 +190,7 @@ export async function openDeckEditor() {
     byId = new Map(cards.map(c => [c.id, c]));
     renderDeck();
     renderBrowser();
-    message(`${cards.length.toLocaleString('vi-VN')} lá sẵn sàng · Nhấn để thêm hoặc bỏ`);
+    message(`${cards.length.toLocaleString('vi-VN')} lá · Main 40–60 · Extra 0–15 · Side 0–15`);
   } catch {
     message('Không thể tải dữ liệu bài.');
   }

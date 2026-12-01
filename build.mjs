@@ -1,7 +1,7 @@
 import {mkdir,copyFile,writeFile,access} from 'node:fs/promises';
 import {MONSTERS,SPELLS} from './duel-core.js';
 await mkdir('dist/cards',{recursive:true});
-for(const f of ['index.html','src.js','engine.js','duel-core.js','duel-app.js','deck.js','style.css','duel.css','card-back.svg'])await copyFile(f,`dist/${f}`);
+for(const f of ['index.html','src.js','engine.js','duel-core.js','duel-app.js','deck.js','catalog.js','catalog-data.json','style.css','duel.css','card-back.svg'])await copyFile(f,`dist/${f}`);
 await copyFile('46986414.jpg','dist/46986414.jpg');
 const ids=[...MONSTERS,...Object.keys(SPELLS).map(Number)];
 async function get(url){for(let i=0;i<3;i++){try{const r=await fetch(url,{signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error(`${r.status} ${url}`);return r}catch(e){if(i===2)throw e;await new Promise(resolve=>setTimeout(resolve,1500))}}}

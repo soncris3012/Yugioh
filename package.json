@@ -1,1 +1,1 @@
-{"name":"yugioh-duel-arena","version":"0.2.0","private":true,"type":"module","engines":{"node":">=20"},"scripts":{"build":"node build.mjs","test":"node --test duel-core.test.js"}}
+{"name":"yugioh-duel-arena","version":"0.2.0","private":true,"type":"module","engines":{"node":">=20"},"scripts":{"build":"node build.mjs","test":"node --test duel-core.test.js shared-contracts.test.js"}}

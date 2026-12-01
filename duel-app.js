@@ -1,4 +1,5 @@
-import { createDuel, act, cpuStep, STARTER, SPELLS, validateDeck, cardRarity } from './duel-core.js';
+import { STARTER, SPELLS, validateDeck, cardRarity } from './duel-core.js';
+import { LocalBotAdapter } from './transports/local-bot-adapter.js';
 import { openDeckEditor } from './deck.js';
 import { openCatalog } from './catalog.js';
 
@@ -7,9 +8,10 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 let cards = {};
 let game = null;
+let transport = null;
+let unbindTransport = null;
 let selection = null;
 let tributes = [];
-let timer = null;
 let fxTimer = null;
 let notice = '';
 let screen = 'home';
@@ -200,9 +202,20 @@ function setViewMode(mode) {
   localStorage.setItem('yugioh-view-v1', viewMode);
 }
 
+function cleanupTransport() {
+  if (unbindTransport) {
+    unbindTransport();
+    unbindTransport = null;
+  }
+  if (transport) {
+    transport.destroy();
+    transport = null;
+  }
+}
+
 function home() {
   screen = 'home';
-  clearTimeout(timer);
+  cleanupTransport();
   clearTimeout(fxTimer);
   fx = null;
   const saved = getSavedDeckInfo();
@@ -350,9 +363,9 @@ function home() {
         home();
         return;
       }
-      start(info.main, info.extra);
+      start(info.main, info.extra, info.name);
     } else {
-      start(STARTER, []);
+      start(STARTER, [], 'Classic Starter');
     }
   };
 
@@ -361,10 +374,28 @@ function home() {
   });
 }
 
-function start(deck = STARTER, extraDeck = []) {
-  clearTimeout(timer);
+function handleTransportEvent({ state, prevSnapshot, action, source, error }) {
+  if (state) game = state;
+  if (error) {
+    notice = error;
+    if (screen === 'duel') render();
+    return;
+  }
+  if (source === 'init') return;
+  if (prevSnapshot) triggerFxFromDiff(prevSnapshot, action);
+  if (source === 'player') {
+    notice = game.phase === 'end' && game.active === 0 ? `Chọn ${game.players[0].hand.length - 6} lá để bỏ xuống mộ.` : '';
+    selection = null;
+    tributes = [];
+  } else {
+    notice = game.active === 1 ? (game.log.at(-1) || '') : '';
+  }
+  if (screen === 'duel') render();
+}
+
+function start(deck = STARTER, extraDeck = [], deckName = 'Classic Starter', customTransport = null) {
+  cleanupTransport();
   clearTimeout(fxTimer);
-  game = createDuel(cards, [deck, STARTER], Math.random, [extraDeck, []]);
   selection = null;
   tributes = [];
   logOpen = false;
@@ -372,6 +403,9 @@ function start(deck = STARTER, extraDeck = []) {
   fx = null;
   scoredCurrentGame = false;
   screen = 'duel';
+  transport = customTransport || new LocalBotAdapter({ cards, hasPendingFx: () => Boolean(fx) });
+  unbindTransport = transport.subscribe(handleTransportEvent);
+  game = transport.start({ deck, extraDeck, deckName });
   render();
 }
 
@@ -382,7 +416,7 @@ function bindCommon() {
   app.querySelectorAll('[data-guide]').forEach(el => el.onclick = guide);
   app.querySelectorAll('[data-new]').forEach(el => el.onclick = () => {
     const info = deckChoice === 'saved' ? getSavedDeckInfo() : null;
-    start(info?.valid ? info.main : STARTER, info?.valid ? info.extra : []);
+    start(info?.valid ? info.main : STARTER, info?.valid ? info.extra : [], info?.valid ? info.name : 'Classic Starter');
   });
 }
 
@@ -460,22 +494,6 @@ function canSummonSelected() {
   const u = game.players[0].hand.find(x => x.uid === selection.uid);
   const c = u && cards[u.id];
   return c?.type === 'Normal Monster' && !game.players[0].normalUsed && c.level >= 5;
-}
-
-function snapshotState() {
-  return {
-    lp: [game.players[0].lp, game.players[1].lp],
-    field: [
-      game.players[0].field.map(u => u ? { uid: u.uid, id: u.id, pos: u.position, atk: u.attacked } : null),
-      game.players[1].field.map(u => u ? { uid: u.uid, id: u.id, pos: u.position, atk: u.attacked } : null)
-    ],
-    stz: [
-      game.players[0].stz.map(u => u ? { uid: u.uid, id: u.id, faceDown: u.faceDown } : null),
-      game.players[1].stz.map(u => u ? { uid: u.uid, id: u.id, faceDown: u.faceDown } : null)
-    ],
-    graveLen: [game.players[0].grave.length, game.players[1].grave.length],
-    logLen: game.log.length
-  };
 }
 
 function triggerFxFromDiff(prev, action) {
@@ -985,8 +1003,9 @@ function wcsFeatureCard(side) {
 function orbControl() {
   const s = game;
   const me = s.players[0];
+  const oppLabel = s.players[1]?.meta?.isBot === false ? 'ĐỐI THỦ' : 'CPU';
   if (s.winner !== null) return { label: 'XONG', action: null, disabled: true, cls: 'done' };
-  if (s.active === 1) return { label: 'CPU', action: null, disabled: true, cls: 'cpu' };
+  if (s.active === 1) return { label: oppLabel, action: null, disabled: true, cls: 'cpu' };
   if (s.phase === 'end') return { label: `BỎ ${Math.max(0, me.hand.length - 6)}`, action: null, disabled: true, cls: 'warn' };
   if (s.phase === 'main1' && s.turn > 1) return { label: 'BATTLE', action: 'battle', disabled: false, cls: 'battle' };
   return { label: 'HẾT LƯỢT', action: 'end', disabled: false, cls: 'end' };
@@ -1093,6 +1112,14 @@ function sharedOverlays() {
 
 function renderH5() {
   const s = game, me = s.players[0], cpu = s.players[1];
+  const meDeckCount = me.deckCount ?? me.deck?.length ?? 0;
+  const meExtraCount = me.extraCount ?? me.extra?.length ?? 0;
+  const oppDeckCount = cpu.deckCount ?? cpu.deck?.length ?? 0;
+  const oppExtraCount = cpu.extraCount ?? cpu.extra?.length ?? 0;
+  const oppLabel = cpu.meta?.label || 'CPU';
+  const oppName = cpu.meta?.name || 'Shadow Duelist';
+  const meLabel = me.meta?.label || 'DUELIST';
+  const meName = me.meta?.name || 'Bạn';
   const isDiscard = s.active === 0 && s.phase === 'end' && me.hand.length > 6;
   const orb = orbControl();
   const canDirectBanner = s.active === 0 && s.phase === 'battle' && selection?.kind === 'field' && selection.p === 0 && !cpu.field.some(Boolean) && me.field[selection.index]?.position === 'attack' && !me.field[selection.index]?.attacked;
@@ -1109,14 +1136,14 @@ function renderH5() {
 
         <div class="opponent-hand" aria-label="Bài trên tay đối thủ">
           ${cpu.hand.map(() => cardBack()).join('')}
-          <span class="opp-hand-count">${cpu.hand.length}</span>
+          <span class="opp-hand-count">${cpu.handCount ?? cpu.hand.length}</span>
         </div>
 
         <div class="hud-banner opponent ${fx?.lpDelta?.[1] < 0 ? 'fx-shake' : ''}">
           <div class="banner-info">
             <div class="banner-name">
-              <small>CPU</small>
-              <strong>Shadow Duelist</strong>
+              <small>${esc(oppLabel)}</small>
+              <strong>${esc(oppName)}</strong>
             </div>
             <div class="banner-lp">
               <span>LP:</span>
@@ -1139,9 +1166,9 @@ function renderH5() {
           </button>
 
           <div class="duel-board" aria-label="Bàn đấu chuẩn Master Rule">
-            ${auxZone('main-deck', 1, cpu.deck.length)}
+            ${auxZone('main-deck', 1, oppDeckCount)}
             ${cpuOrder.map(i => stzSlot(cpu.stz[i], 1, i)).join('')}
-            ${auxZone('extra-deck', 1, cpu.extra.length)}
+            ${auxZone('extra-deck', 1, oppExtraCount)}
 
             ${auxZone('grave', 1, cpu.grave.length, cpu.grave.at(-1))}
             ${cpuOrder.map(i => mmzSlot(cpu.field[i], 1, i)).join('')}
@@ -1153,7 +1180,7 @@ function renderH5() {
             <div class="center-core">
               ${canDirectBanner
                 ? `<button class="direct-pill" data-direct>${icons.sword}<span>ĐÁNH THẲNG<br>-${attackerAtk} LP</span></button>`
-                : `<span class="core-turn ${s.active === 0 ? 'mine' : 'foe'}">LƯỢT ${s.turn}</span><b>${s.active === 0 ? 'BẠN' : 'CPU'}</b>`}
+                : `<span class="core-turn ${s.active === 0 ? 'mine' : 'foe'}">LƯỢT ${s.turn}</span><b>${s.active === 0 ? 'BẠN' : esc(oppLabel)}</b>`}
             </div>
             <div class="zone emz" aria-label="Extra Monster Zone 2"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 2</span></div>
             <div class="emz-spacer"></div>
@@ -1163,9 +1190,9 @@ function renderH5() {
             ${playerOrder.map(i => mmzSlot(me.field[i], 0, i)).join('')}
             ${auxZone('grave', 0, me.grave.length, me.grave.at(-1))}
 
-            ${auxZone('extra-deck', 0, me.extra.length)}
+            ${auxZone('extra-deck', 0, meExtraCount)}
             ${playerOrder.map(i => stzSlot(me.stz[i], 0, i)).join('')}
-            ${auxZone('main-deck', 0, me.deck.length)}
+            ${auxZone('main-deck', 0, meDeckCount)}
           </div>
 
           <button class="banish-out self" data-banish="0" title="Khu vực Loại bỏ (Bạn)">
@@ -1185,8 +1212,8 @@ function renderH5() {
           <div class="banner-avatar">${avatarHero}</div>
           <div class="banner-info">
             <div class="banner-name">
-              <small>DUELIST</small>
-              <strong>Bạn</strong>
+              <small>${esc(meLabel)}</small>
+              <strong>${esc(meName)}</strong>
             </div>
             <div class="banner-lp">
               <span>LP:</span>
@@ -1220,12 +1247,22 @@ function renderH5() {
 
 function renderWCS() {
   const s = game, me = s.players[0], cpu = s.players[1];
+  const meDeckCount = me.deckCount ?? me.deck?.length ?? 0;
+  const meExtraCount = me.extraCount ?? me.extra?.length ?? 0;
+  const oppDeckCount = cpu.deckCount ?? cpu.deck?.length ?? 0;
+  const oppExtraCount = cpu.extraCount ?? cpu.extra?.length ?? 0;
+  const oppLabel = cpu.meta?.label || 'CPU';
+  const oppName = cpu.meta?.name || 'Shadow Duelist';
+  const oppSideTag = cpu.meta?.sideTag || 'RED SIDE · CPU';
+  const oppDeckName = cpu.meta?.deckName || 'Classic Starter';
+  const meName = me.meta?.name || 'Bạn';
+  const meSideTag = me.meta?.sideTag || 'BLUE SIDE';
   const isDiscard = s.active === 0 && s.phase === 'end' && me.hand.length > 6;
   const orb = orbControl();
   const canDirectBanner = s.active === 0 && s.phase === 'battle' && selection?.kind === 'field' && selection.p === 0 && !cpu.field.some(Boolean) && me.field[selection.index]?.position === 'attack' && !me.field[selection.index]?.attacked;
   const attackerAtk = canDirectBanner ? cards[me.field[selection.index].id].atk : 0;
   const saved = deckChoice === 'saved' ? getSavedDeckInfo() : null;
-  const playerDeckName = saved?.valid ? saved.name : 'Classic Starter';
+  const playerDeckName = me.meta?.deckName || (saved?.valid ? saved.name : 'Classic Starter');
   const rows = [0, 1, 2, 3, 4];
 
   app.innerHTML = `
@@ -1243,13 +1280,13 @@ function renderWCS() {
           </div>
           <div class="wcs-ribbon-side right">
             <small>${s.winner !== null ? 'FINISHED' : 'IN PROGRESS'}</small>
-            <b>LƯỢT ${s.turn} · ${s.active === 0 ? 'BẠN' : 'CPU'}</b>
+            <b>LƯỢT ${s.turn} · ${s.active === 0 ? 'BẠN' : esc(oppLabel)}</b>
           </div>
         </div>
-        <div class="wcs-opp-hand" aria-label="Bài đối thủ (${cpu.hand.length})">
-          <small>TAY CPU</small>
+        <div class="wcs-opp-hand" aria-label="Bài đối thủ (${cpu.handCount ?? cpu.hand.length})">
+          <small>TAY ${esc(oppLabel)}</small>
           <div class="wcs-opp-backs">${cpu.hand.map(() => cardBack()).join('')}</div>
-          <b>${cpu.hand.length}</b>
+          <b>${cpu.handCount ?? cpu.hand.length}</b>
         </div>
       </header>
 
@@ -1265,9 +1302,9 @@ function renderWCS() {
             <div class="wcs-cam-row">
               <div class="wcs-avatar">${avatarHero}</div>
               <div class="wcs-player-meta">
-                <small>BLUE SIDE</small>
-                <b>Bạn</b>
-                <span>Mộ ${me.grave.length} · Deck ${me.deck.length}</span>
+                <small>${esc(meSideTag)}</small>
+                <b>${esc(meName)}</b>
+                <span>Mộ ${me.grave.length} · Deck ${meDeckCount}</span>
               </div>
               <div class="wcs-match-box">${matchScore.player}</div>
             </div>
@@ -1289,11 +1326,11 @@ function renderWCS() {
           </button>
 
           <div class="wcs-mat">
-            ${auxZone('extra-deck', 0, me.extra.length)}
+            ${auxZone('extra-deck', 0, meExtraCount)}
             ${auxZone('field-spell', 0)}
             <div class="wcs-center-brand"><small>WCS</small><b>DUEL</b></div>
             ${auxZone('grave', 1, cpu.grave.length, cpu.grave.at(-1))}
-            ${auxZone('main-deck', 1, cpu.deck.length)}
+            ${auxZone('main-deck', 1, oppDeckCount)}
 
             ${rows.map(r => {
               const oppIdx = 4 - r;
@@ -1319,11 +1356,11 @@ function renderWCS() {
               `;
             }).join('')}
 
-            ${auxZone('main-deck', 0, me.deck.length)}
+            ${auxZone('main-deck', 0, meDeckCount)}
             ${auxZone('grave', 0, me.grave.length, me.grave.at(-1))}
             <div class="wcs-center-brand"><small>MASTER</small><b>RULE</b></div>
             ${auxZone('field-spell', 1)}
-            ${auxZone('extra-deck', 1, cpu.extra.length)}
+            ${auxZone('extra-deck', 1, oppExtraCount)}
           </div>
 
           <button class="wcs-banish right" data-banish="1" title="Banish (Đối thủ)">
@@ -1342,15 +1379,15 @@ function renderWCS() {
             <div class="wcs-cam-row">
               <div class="wcs-avatar">${avatarRival}</div>
               <div class="wcs-player-meta">
-                <small>RED SIDE · CPU</small>
-                <b>Shadow Duelist</b>
-                <span>Mộ ${cpu.grave.length} · Deck ${cpu.deck.length}</span>
+                <small>${esc(oppSideTag)}</small>
+                <b>${esc(oppName)}</b>
+                <span>Mộ ${cpu.grave.length} · Deck ${oppDeckCount}</span>
               </div>
               <div class="wcs-match-box">${matchScore.cpu}</div>
             </div>
           </div>
           <div class="wcs-deck-banner">
-            <b>Classic Starter</b>
+            <b>${esc(oppDeckName)}</b>
             <small>Deck Type</small>
           </div>
           <div class="wcs-feature-box">
@@ -1446,7 +1483,7 @@ function bindDuelEvents() {
 
   app.querySelector('[data-rematch]')?.addEventListener('click', () => {
     const info = deckChoice === 'saved' ? getSavedDeckInfo() : null;
-    start(info?.valid ? info.main : STARTER, info?.valid ? info.extra : []);
+    start(info?.valid ? info.main : STARTER, info?.valid ? info.extra : [], info?.valid ? info.name : 'Classic Starter');
   });
 
   app.querySelectorAll('[data-hand]').forEach(b => {
@@ -1563,44 +1600,8 @@ function bindDuelEvents() {
 }
 
 function execute(action) {
-  const prev = snapshotState();
-  try {
-    act(game, 0, action);
-    triggerFxFromDiff(prev, action);
-    notice = game.phase === 'end' && game.active === 0 ? `Chọn ${game.players[0].hand.length - 6} lá để bỏ xuống mộ.` : '';
-    selection = null;
-    tributes = [];
-  } catch (e) {
-    notice = e.message;
-  }
-  render();
-  scheduleCPU();
-}
-
-function scheduleCPU() {
-  clearTimeout(timer);
-  if (game?.active !== 1 || game.winner !== null || screen !== 'duel') return;
-  const delay = fx ? 900 : 650;
-  timer = setTimeout(() => {
-    const prev = snapshotState();
-    let hadFx = false;
-    try {
-      cpuStep(game);
-      hadFx = triggerFxFromDiff(prev, null);
-      notice = game.active === 1 ? (game.log.at(-1) || '') : '';
-    } catch (e) {
-      notice = e.message;
-      render();
-      return;
-    }
-    render();
-    if (hadFx) {
-      clearTimeout(timer);
-      timer = setTimeout(scheduleCPU, 1020);
-    } else {
-      scheduleCPU();
-    }
-  }, delay);
+  if (!transport) return;
+  transport.dispatch(action);
 }
 
 window.addEventListener('yugioh-deck-updated', () => {

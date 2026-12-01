@@ -1,6 +1,6 @@
 # Duel Arena · Classic Duels
 
-Web chơi một người với CPU, bộ bài khởi đầu 40 lá từ 16 lá Yu-Gi-Oh thật. Ảnh và metadata tải ở build rồi phục vụ từ cùng hosting. Không còn lá tự chế trong chế độ Classic.
+Web chơi một người với CPU, bộ bài khởi đầu 40 lá và kho Classic 235 lá Yu-Gi-Oh thật (231 quái thú thường, 4 phép). Ảnh được tải và phục vụ từ cùng hosting. Những bản ghi không có ảnh được loại khỏi bản build.
 
 ## Chơi
 
@@ -14,10 +14,10 @@ Engine tự viết hỗ trợ quái thú thường, ATK/DEF, đặt úp/lật, v
 
 ## Build
 
-Node 20+; `npm run build`. Build cần kết nối YGOPRODeck để lấy metadata và 16 ảnh. Nếu một nguồn không tải được, build thất bại thay vì phát hành trang thiếu ảnh. Vercel output `dist`.
+Node 20+; `npm run build`. Metadata trong `cards-data.json` được trích từ Project Ignis BabelCDB. Build tải ảnh từ YGOPRODeck CDN, bỏ qua ID có ảnh 404 và yêu cầu ít nhất 200 lá có hình thật trước khi xuất `dist`. Lỗi mạng khác làm build thất bại.
 
-`node --test duel-core.test.js` kiểm tra 13 tình huống: lượt đầu, người đi sau, hiến tế khi sân đầy, vật hiến tế trùng, đổi thế, ATK/DEF, mộ, LP, hiệu ứng phép, bỏ bài và CPU.
+`node --test duel-core.test.js` kiểm tra 14 tình huống: lượt đầu, người đi sau, hiến tế, đổi thế, ATK/DEF, mộ, LP, phép, bỏ bài và CPU.
 
 ## Nguồn
 
-Dữ liệu và ảnh: https://ygoprodeck.com/api-guide/ . Ảnh tải về hosting của dự án, không hotlink trong ván đấu. Tên, hình và thương hiệu Yu-Gi-Oh thuộc chủ sở hữu tương ứng. Dự án fan-made, không liên kết với Konami. YgoMaster được nghiên cứu làm tham khảo bố cục; không sao chép mã hay game client từ repo đó.
+Dữ liệu: https://github.com/ProjectIgnis/BabelCDB . Ảnh: https://ygoprodeck.com/api-guide/ . Ảnh tải về hosting của dự án, không hotlink trong ván đấu. Tên, hình và thương hiệu Yu-Gi-Oh thuộc chủ sở hữu tương ứng. Dự án fan-made, không liên kết với Konami. YgoMaster được nghiên cứu làm tham khảo bố cục; không sao chép mã hay game client từ repo đó.

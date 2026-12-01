@@ -10,6 +10,7 @@ let game = null;
 let selection = null;
 let tributes = [];
 let timer = null;
+let fxTimer = null;
 let notice = '';
 let screen = 'home';
 let logOpen = false;
@@ -17,6 +18,7 @@ let deckChoice = 'starter';
 let viewMode = localStorage.getItem('yugioh-view-v1') === 'wcs' ? 'wcs' : 'h5';
 let matchScore = { player: 0, cpu: 0 };
 let scoredCurrentGame = false;
+let fx = null;
 
 const art = id => `/cards/${id}.jpg`;
 const cardImage = (id, cls = '') => `<img class="${cls}" src="${art(id)}" alt="${esc(cards[id]?.name)}" draggable="false">`;
@@ -40,7 +42,9 @@ const icons = {
   grave: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 20v-9a5 5 0 0 1 10 0v9"/><path d="M4 20h16"/><path d="M12 8v5M9.5 10.5h5"/></svg>`,
   banish: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M7.5 16.5l9-9"/></svg>`,
   sword: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4.5L19.5 4.5 19.5 9.5 9 20 4 15z"/><path d="M6.5 17.5L3 21"/><path d="M11 9l4 4"/></svg>`,
-  layout: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>`
+  layout: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>`,
+  cards: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="10" height="14" rx="1.5"/><rect x="8" y="4" width="10" height="14" rx="1.5" transform="rotate(8 13 11)"/></svg>`,
+  eye: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>`
 };
 
 const avatarHero = `
@@ -78,6 +82,13 @@ const avatarRival = `
   <circle cx="47" cy="39" r="1.6" fill="#0d8299"/>
 </svg>`;
 
+const slashSvg = `
+<svg viewBox="0 0 120 120" class="slash-svg" aria-hidden="true">
+  <path d="M18 102 L104 16" stroke="#fff7d6" stroke-width="10" stroke-linecap="round"/>
+  <path d="M14 106 L108 12" stroke="#ff4d63" stroke-width="5" stroke-linecap="round"/>
+  <path d="M22 24 L98 98" stroke="#7de5ff" stroke-width="6" stroke-linecap="round"/>
+</svg>`;
+
 function getSavedDeckInfo() {
   try {
     const saved = JSON.parse(localStorage.getItem('yugioh-deck-v1'));
@@ -104,77 +115,47 @@ function setViewMode(mode) {
 function home() {
   screen = 'home';
   clearTimeout(timer);
+  clearTimeout(fxTimer);
+  fx = null;
   const saved = getSavedDeckInfo();
   if (deckChoice === 'saved' && (!saved || !saved.valid)) deckChoice = 'starter';
+  const activeDeckLabel = deckChoice === 'saved' && saved?.valid
+    ? `${saved.name} (${saved.main.length})`
+    : 'Khởi đầu (40)';
 
   app.innerHTML = `
-    <div class="cosmic-bg">
+    <div class="cosmic-bg dash-bg">
       <div class="stars"></div>
+      <div class="city-skyline" aria-hidden="true"></div>
       <div class="magic-ring"></div>
-      <header class="home-top">
-        <a class="brand" href="#" data-home>
-          <span class="brand-gem">✦</span>
-          <div>
-            <b>DUEL ARENA</b>
-            <small>MASTER RULE 2020</small>
+
+      <header class="dash-top">
+        <div class="dash-profile">
+          <div class="dash-avatar">${avatarHero}</div>
+          <div class="dash-user">
+            <div class="dash-user-tag">DUELIST</div>
+            <b>YU-GI-OH! ARENA</b>
+            <small>${esc(activeDeckLabel)} · ${matchScore.player}W - ${matchScore.cpu}L</small>
           </div>
-        </a>
-        <nav class="home-nav">
-          <button class="nav-pill" data-deck>${icons.deck}<span>Deck Studio</span></button>
-          <button class="nav-pill" data-catalog>${icons.catalog}<span>Kho bài</span></button>
-          <button class="nav-pill icon-only" data-guide aria-label="Luật chuẩn">${icons.help}</button>
-        </nav>
+        </div>
+
+        <div class="dash-top-right">
+          <div class="dash-stat-pills">
+            <span class="stat-pill gold"><b>${Object.keys(cards).length}</b> Lá Classic</span>
+            <span class="stat-pill cyan"><b>14.794</b> Kho bài</span>
+          </div>
+          <nav class="dash-circle-nav">
+            <button class="circle-btn" data-catalog title="Kho lá bài" aria-label="Kho lá bài">${icons.catalog}<small>Thư viện</small></button>
+            <button class="circle-btn" data-deck title="Deck Studio" aria-label="Deck Studio">${icons.deck}<small>Bộ bài</small></button>
+            <button class="circle-btn" data-guide title="Quy chuẩn luật" aria-label="Quy chuẩn luật">${icons.help}<small>Luật</small></button>
+          </nav>
+        </div>
       </header>
 
-      <main class="home-stage">
-        <section class="home-panel">
-          <div class="title-badge">YU-GI-OH! · MASTER RULE ARENA</div>
-          <h1 class="game-title">DUEL<span>ARENA</span></h1>
-
-          <div class="deck-switch" role="group" aria-label="Chọn bộ bài">
-            <button class="switch-chip ${deckChoice === 'starter' ? 'active' : ''}" data-pick-deck="starter">
-              <b>Bộ bài khởi đầu</b>
-              <small>Main 40 · Blue-Eyes / Dark Magician</small>
-            </button>
-            <button class="switch-chip ${deckChoice === 'saved' ? 'active' : ''}" data-pick-deck="saved">
-              <b>${saved ? esc(saved.name) : 'Deck cá nhân'}</b>
-              <small>${saved ? (saved.valid ? `Main ${saved.main.length} · Extra ${saved.extra.length} · Side ${saved.side.length}` : `${saved.main.length} lá · Cần đủ 40–60`) : 'Chưa lưu · Mở Deck Studio'}</small>
-            </button>
-          </div>
-
-          <div class="view-switch" role="group" aria-label="Kiểu bàn đấu">
-            <button class="view-chip ${viewMode === 'h5' ? 'active' : ''}" data-pick-view="h5">
-              <b>H5 Arena</b>
-              <small>Trên – Dưới (Game)</small>
-            </button>
-            <button class="view-chip ${viewMode === 'wcs' ? 'active' : ''}" data-pick-view="wcs">
-              <b>WCS Quốc Tế</b>
-              <small>Trái Xanh – Phải Đỏ</small>
-            </button>
-          </div>
-
-          <div class="home-cta-group">
-            <button class="btn-battle" data-start>
-              ${icons.sword}
-              <span>VÀO TRẬN ĐẤU</span>
-            </button>
-            <div class="home-sub-actions">
-              <button class="btn-cyber" data-deck>${icons.deck}<span>DECK STUDIO</span></button>
-              <button class="btn-cyber" data-catalog>${icons.catalog}<span>KHO BÀI (${Object.keys(cards).length})</span></button>
-            </div>
-          </div>
-
-          <div class="arena-pills">
-            <span>LP 8000</span>
-            <span>EMZ · MMZ · STZ</span>
-            <span>6 PHASE</span>
-            <span>VS CPU</span>
-          </div>
-          ${notice ? `<p class="home-notice">${esc(notice)}</p>` : ''}
-        </section>
-
-        <section class="home-showcase" aria-label="Lá bài tiêu biểu">
+      <main class="dash-stage">
+        <section class="dash-hero" aria-label="Nhân vật và lá bài tiêu biểu">
           <div class="summon-halo"></div>
+          <div class="hero-duelist-stand" aria-hidden="true">${avatarHero}</div>
           <button class="hero-card card-l" data-inspect="46986414">
             <span class="rarity-tag">UR</span>
             ${cardImage(46986414)}
@@ -187,25 +168,82 @@ function home() {
             <span class="rarity-tag">SR</span>
             ${cardImage(70781052)}
           </button>
+          <div class="dash-hero-title">
+            <small>MASTER RULE 2020 · H5 &amp; WCS</small>
+            <h1>DUEL ARENA</h1>
+          </div>
+        </section>
+
+        <section class="dash-hub" aria-label="Menu chính">
+          <div class="kc-crest">DUEL CITY · ARENA</div>
+          <div class="hex-cluster">
+            <button class="hex-btn hex-deck" data-deck>
+              <div class="hex-inner">
+                ${icons.deck}
+                <b>BỘ BÀI</b>
+                <span>${saved ? saved.main.length : 40}</span>
+              </div>
+            </button>
+
+            <button class="hex-btn hex-catalog" data-catalog>
+              <div class="hex-inner">
+                ${icons.catalog}
+                <b>KHO BÀI</b>
+                <span>${Object.keys(cards).length}</span>
+              </div>
+            </button>
+
+            <button class="hex-btn hex-vs" data-start>
+              <div class="hex-inner">
+                <strong class="vs-mark">VS</strong>
+                <b>ĐẤU NGAY</b>
+                <span>${viewMode === 'wcs' ? 'WCS' : 'H5'} · CPU</span>
+              </div>
+            </button>
+
+            <button class="hex-btn hex-pick-deck ${deckChoice === 'saved' ? 'alt' : ''}" data-cycle-deck>
+              <div class="hex-inner">
+                ${icons.cards}
+                <b>${deckChoice === 'saved' ? 'DECK LƯU' : 'KHỞI ĐẦU'}</b>
+                <span>${saved?.valid ? 'Đổi Deck' : '40 Lá'}</span>
+              </div>
+            </button>
+
+            <button class="hex-btn hex-view ${viewMode === 'wcs' ? 'alt' : ''}" data-pick-view="${viewMode === 'h5' ? 'wcs' : 'h5'}">
+              <div class="hex-inner">
+                ${icons.layout}
+                <b>${viewMode === 'wcs' ? 'WCS BÀN ĐẤU' : 'H5 ARENA'}</b>
+                <span>Đổi kiểu sân</span>
+              </div>
+            </button>
+
+            <button class="hex-btn hex-rules" data-guide>
+              <div class="hex-inner">
+                ${icons.help}
+                <b>LUẬT CHUẨN</b>
+                <span>Master Rule</span>
+              </div>
+            </button>
+          </div>
+          ${notice ? `<p class="home-notice">${esc(notice)}</p>` : ''}
         </section>
       </main>
     </div>
   `;
 
   bindCommon();
-  app.querySelectorAll('[data-pick-deck]').forEach(btn => {
-    btn.onclick = () => {
-      const mode = btn.dataset.pickDeck;
-      if (mode === 'saved') {
-        const info = getSavedDeckInfo();
-        if (!info) { openDeckEditor(); return; }
-        if (!info.valid) { notice = info.error; openDeckEditor(); return; }
-      }
-      deckChoice = mode;
-      notice = '';
-      home();
-    };
-  });
+  app.querySelector('[data-cycle-deck]').onclick = () => {
+    const info = getSavedDeckInfo();
+    if (deckChoice === 'starter') {
+      if (!info) { openDeckEditor(); return; }
+      if (!info.valid) { notice = info.error; openDeckEditor(); return; }
+      deckChoice = 'saved';
+    } else {
+      deckChoice = 'starter';
+    }
+    notice = '';
+    home();
+  };
 
   app.querySelectorAll('[data-pick-view]').forEach(btn => {
     btn.onclick = () => {
@@ -235,11 +273,13 @@ function home() {
 
 function start(deck = STARTER, extraDeck = []) {
   clearTimeout(timer);
+  clearTimeout(fxTimer);
   game = createDuel(cards, [deck, STARTER], Math.random, [extraDeck, []]);
   selection = null;
   tributes = [];
   logOpen = false;
   notice = '';
+  fx = null;
   scoredCurrentGame = false;
   screen = 'duel';
   render();
@@ -331,6 +371,84 @@ function canSummonSelected() {
   return c?.type === 'Normal Monster' && !game.players[0].normalUsed && c.level >= 5;
 }
 
+function snapshotState() {
+  return {
+    lp: [game.players[0].lp, game.players[1].lp],
+    field: [
+      game.players[0].field.map(u => u ? { uid: u.uid, id: u.id, pos: u.position, atk: u.attacked } : null),
+      game.players[1].field.map(u => u ? { uid: u.uid, id: u.id, pos: u.position, atk: u.attacked } : null)
+    ],
+    graveLen: [game.players[0].grave.length, game.players[1].grave.length],
+    logLen: game.log.length
+  };
+}
+
+function triggerFxFromDiff(prev, action) {
+  const nextFx = {
+    summon: null,
+    attacker: null,
+    target: null,
+    shattered: [],
+    lpDelta: [game.players[0].lp - prev.lp[0], game.players[1].lp - prev.lp[1]],
+    cutin: null
+  };
+
+  // Detect summoned / flipped / destroyed monsters
+  for (let p = 0; p < 2; p++) {
+    for (let i = 0; i < 5; i++) {
+      const before = prev.field[p][i];
+      const after = game.players[p].field[i];
+      if (!before && after) {
+        const c = cards[after.id];
+        nextFx.summon = { p, i, boss: c.level >= 7, set: after.position === 'set' };
+        if (c.level >= 7 && after.position !== 'set') {
+          nextFx.cutin = { kind: 'summon', id: after.id, name: c.name, sub: `★${c.level} · ATK ${c.atk} / DEF ${c.def}`, attr: c.attribute || 'LIGHT' };
+        }
+      } else if (before && !after) {
+        nextFx.shattered.push({ p, i, id: before.id });
+      } else if (before && after && !before.atk && after.attacked) {
+        nextFx.attacker = { p, i };
+      }
+    }
+  }
+
+  // Detect attack target
+  if (action?.type === 'attack') {
+    nextFx.attacker = { p: game.active, i: action.from };
+    nextFx.target = action.to != null ? { p: 1 - game.active, i: action.to } : { direct: 1 - game.active };
+  } else if (nextFx.attacker) {
+    // CPU attack detection
+    const foe = 1 - nextFx.attacker.p;
+    const destroyedFoe = nextFx.shattered.find(s => s.p === foe);
+    if (destroyedFoe) {
+      nextFx.target = { p: foe, i: destroyedFoe.i };
+    } else if (nextFx.lpDelta[foe] < 0) {
+      const flipped = prev.field[foe].findIndex((b, idx) => b?.pos === 'set' && game.players[foe].field[idx]?.position === 'defense');
+      nextFx.target = flipped >= 0 ? { p: foe, i: flipped } : { direct: foe };
+    }
+  }
+
+  // Detect spell activation cut-in
+  const lastLog = game.log.slice(prev.logLen).find(l => l.includes('kích hoạt '));
+  if (lastLog) {
+    const spellId = Object.keys(SPELLS).map(Number).find(id => lastLog.includes(cards[id]?.name));
+    if (spellId) {
+      nextFx.cutin = { kind: 'spell', id: spellId, name: cards[spellId].name, sub: spellShort[spellId] || 'KÍCH HOẠT PHÉP', attr: SPELLS[spellId] };
+    }
+  }
+
+  const hasAny = nextFx.summon || nextFx.attacker || nextFx.target || nextFx.shattered.length || nextFx.lpDelta[0] || nextFx.lpDelta[1] || nextFx.cutin;
+  if (!hasAny) return false;
+
+  fx = nextFx;
+  clearTimeout(fxTimer);
+  fxTimer = setTimeout(() => {
+    fx = null;
+    if (screen === 'duel') render();
+  }, nextFx.cutin ? 1050 : 750);
+  return true;
+}
+
 function mmzSlot(u, p, i) {
   const s = game;
   const hidden = u?.position === 'set';
@@ -341,11 +459,20 @@ function mmzSlot(u, p, i) {
   const c = u ? cards[u.id] : null;
   const highLevel = u && !hidden && c?.level >= 7;
 
+  const isSummoned = fx?.summon?.p === p && fx?.summon?.i === i;
+  const isAttacker = fx?.attacker?.p === p && fx?.attacker?.i === i;
+  const isTarget = fx?.target?.p === p && fx?.target?.i === i;
+  const shattered = !u && fx?.shattered?.find(x => x.p === p && x.i === i);
+
   let inner = `<span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span>`;
+  if (isSummoned) {
+    inner += `<span class="summon-ring ${fx.summon.boss ? 'boss' : ''}"></span>`;
+  }
   if (u) {
     const posCls = u.position === 'defense' ? 'defense' : '';
+    const holoCls = !hidden && u.position === 'attack' ? 'holo-3d' : '';
     inner += `
-      <div class="zone-card ${highLevel ? 'aura-high' : ''}">
+      <div class="zone-card ${holoCls} ${highLevel ? 'aura-high' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
         ${hidden ? cardBack('defense-back') : cardImage(u.id, posCls)}
       </div>
       ${hidden
@@ -357,6 +484,12 @@ function mmzSlot(u, p, i) {
       }
       ${u.attacked ? '<span class="spent-tag">ĐÃ ĐÁNH</span>' : ''}
       ${isTribute ? '<span class="tribute-tag">HIẾN TẾ</span>' : ''}
+      ${isTarget ? `<div class="fx-slash">${slashSvg}</div>` : ''}
+    `;
+  } else if (shattered) {
+    inner += `
+      <div class="fx-shatter">${cardImage(shattered.id)}</div>
+      <div class="fx-slash">${slashSvg}</div>
     `;
   } else {
     inner += `<span class="zone-tag">MMZ ${i + 1}</span>`;
@@ -368,7 +501,10 @@ function mmzSlot(u, p, i) {
     selected ? 'selected' : '',
     isTribute ? 'tribute' : '',
     isTargetable ? 'targetable' : '',
-    isReadyAttacker ? 'ready-atk' : ''
+    isReadyAttacker ? 'ready-atk' : '',
+    isSummoned ? (fx.summon.boss ? 'fx-summon-boss' : 'fx-summon') : '',
+    isAttacker ? (p === 0 ? 'fx-lunge-p0' : 'fx-lunge-p1') : '',
+    isTarget ? 'fx-hit' : ''
   ].filter(Boolean).join(' ');
 
   return `<button class="${cls}" data-zone="${p},${i}" aria-label="${hidden ? 'Quái thú úp' : u ? esc(c.name) : `MMZ ${i + 1} ${p ? 'đối thủ' : 'của bạn'}`}">${inner}</button>`;
@@ -629,9 +765,37 @@ function phaseStripHTML() {
   `;
 }
 
+function fxOverlayHTML() {
+  if (!fx) return '';
+  const lpPops = [0, 1].map(p => {
+    const d = fx.lpDelta?.[p] || 0;
+    if (!d) return '';
+    return `<div class="fx-lp-pop ${p === 0 ? 'p0' : 'p1'} ${d > 0 ? 'heal' : 'dmg'}">${d > 0 ? `+${d}` : d} LP</div>`;
+  }).join('');
+
+  const directSlash = fx.target?.direct != null
+    ? `<div class="fx-direct-slash ${fx.target.direct === 0 ? 'p0' : 'p1'}">${slashSvg}</div>`
+    : '';
+
+  const cutin = fx.cutin
+    ? `<div class="fx-cutin ${fx.cutin.kind} attr-${String(fx.cutin.attr).toLowerCase()}">
+        <div class="cutin-rays"></div>
+        <div class="cutin-card">${cardImage(fx.cutin.id)}</div>
+        <div class="cutin-banner">
+          <small>${fx.cutin.kind === 'spell' ? 'SPELL ACTIVATED' : '3D SUMMON'}</small>
+          <b>${esc(fx.cutin.name)}</b>
+          <span>${esc(fx.cutin.sub)}</span>
+        </div>
+      </div>`
+    : '';
+
+  return `<div class="fx-layer ${viewMode}" aria-hidden="true">${lpPops}${directSlash}${cutin}</div>`;
+}
+
 function sharedOverlays() {
   const s = game;
   return `
+    ${fxOverlayHTML()}
     ${logOpen ? `
       <aside class="log-drawer">
         <div class="log-head">
@@ -681,7 +845,7 @@ function renderH5() {
           <span class="opp-hand-count">${cpu.hand.length}</span>
         </div>
 
-        <div class="hud-banner opponent">
+        <div class="hud-banner opponent ${fx?.lpDelta?.[1] < 0 ? 'fx-shake' : ''}">
           <div class="banner-info">
             <div class="banner-name">
               <small>CPU</small>
@@ -720,9 +884,9 @@ function renderH5() {
             <div class="emz-spacer"></div>
             <div class="zone emz" aria-label="Extra Monster Zone 1"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 1</span></div>
             <div class="center-core">
-              <span class="core-turn ${s.active === 0 ? 'mine' : 'foe'}">LƯỢT ${s.turn}</span>
-              <b>${s.active === 0 ? 'BẠN' : 'CPU'}</b>
-              ${canDirectBanner ? `<button class="direct-pill" data-direct>${icons.sword}<span>ĐÁNH THẲNG -${attackerAtk}</span></button>` : ''}
+              ${canDirectBanner
+                ? `<button class="direct-pill" data-direct>${icons.sword}<span>ĐÁNH THẲNG<br>-${attackerAtk} LP</span></button>`
+                : `<span class="core-turn ${s.active === 0 ? 'mine' : 'foe'}">LƯỢT ${s.turn}</span><b>${s.active === 0 ? 'BẠN' : 'CPU'}</b>`}
             </div>
             <div class="zone emz" aria-label="Extra Monster Zone 2"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 2</span></div>
             <div class="emz-spacer"></div>
@@ -750,7 +914,7 @@ function renderH5() {
       ${detail()}
 
       <div class="duel-bottom">
-        <div class="hud-banner player">
+        <div class="hud-banner player ${fx?.lpDelta?.[0] < 0 ? 'fx-shake' : ''}">
           <div class="banner-avatar">${avatarHero}</div>
           <div class="banner-info">
             <div class="banner-name">
@@ -795,8 +959,6 @@ function renderWCS() {
   const attackerAtk = canDirectBanner ? cards[me.field[selection.index].id].atk : 0;
   const saved = deckChoice === 'saved' ? getSavedDeckInfo() : null;
   const playerDeckName = saved?.valid ? saved.name : 'Classic Starter';
-
-  // 5-col x 7-row WCS Broadcast table (Blue Left vs Red Right, EMZ aligned with rows 3 & 5 = Col 2 & Col 4!)
   const rows = [0, 1, 2, 3, 4];
 
   app.innerHTML = `
@@ -827,9 +989,8 @@ function renderWCS() {
       ${notice ? `<div class="duel-toast" role="status">${esc(notice)}</div>` : ''}
 
       <main class="wcs-stage">
-        <!-- LEFT WING: BLUE PLAYER (YOU) -->
         <aside class="wcs-wing blue">
-          <div class="wcs-scoreboard">
+          <div class="wcs-scoreboard ${fx?.lpDelta?.[0] < 0 ? 'fx-shake' : ''}">
             <div class="wcs-score-top">
               <span class="wcs-phase-pill ${s.active === 0 ? 'on' : ''}">${s.active === 0 ? phaseLabels[s.phase] : 'Đang chờ'}</span>
               <strong class="wcs-lp">${me.lp.toLocaleString()}</strong>
@@ -853,7 +1014,6 @@ function renderWCS() {
           </div>
         </aside>
 
-        <!-- CENTER: BLUE VS RED SPLIT PLAYMAT (5 COLS x 7 ROWS) -->
         <section class="wcs-table-wrap" aria-label="Bàn đấu WCS Blue vs Red">
           <button class="wcs-banish left" data-banish="0" title="Banish (Bạn)">
             ${icons.banish}
@@ -862,14 +1022,12 @@ function renderWCS() {
           </button>
 
           <div class="wcs-mat">
-            <!-- Row 1: Extra A | Field A | Center Brand | GY B | MainDeck B -->
             ${auxZone('extra-deck', 0, me.extra.length)}
             ${auxZone('field-spell', 0)}
             <div class="wcs-center-brand"><small>WCS</small><b>DUEL</b></div>
             ${auxZone('grave', 1, cpu.grave.length, cpu.grave.at(-1))}
             ${auxZone('main-deck', 1, cpu.deck.length)}
 
-            <!-- Rows 2-6: 5 Monster & Spell/Trap lanes with EMZ 1 on Row 3 (index 1 = MMZ2/STZ2 vs Opp MMZ4/STZ4) & EMZ 2 on Row 5 (index 3 = MMZ4/STZ4 vs Opp MMZ2/STZ2) -->
             ${rows.map(r => {
               const oppIdx = 4 - r;
               let centerCell = `<div class="wcs-lane-gap"></div>`;
@@ -894,7 +1052,6 @@ function renderWCS() {
               `;
             }).join('')}
 
-            <!-- Row 7: MainDeck A | GY A | Center Brand | Field B | Extra B -->
             ${auxZone('main-deck', 0, me.deck.length)}
             ${auxZone('grave', 0, me.grave.length, me.grave.at(-1))}
             <div class="wcs-center-brand"><small>MASTER</small><b>RULE</b></div>
@@ -909,9 +1066,8 @@ function renderWCS() {
           </button>
         </section>
 
-        <!-- RIGHT WING: RED OPPONENT (CPU) -->
         <aside class="wcs-wing red">
-          <div class="wcs-scoreboard">
+          <div class="wcs-scoreboard ${fx?.lpDelta?.[1] < 0 ? 'fx-shake' : ''}">
             <div class="wcs-score-top">
               <span class="wcs-phase-pill ${s.active === 1 ? 'on' : ''}">${s.active === 1 ? phaseLabels[s.phase] : 'Đang chờ'}</span>
               <strong class="wcs-lp">${cpu.lp.toLocaleString()}</strong>
@@ -936,7 +1092,6 @@ function renderWCS() {
         </aside>
       </main>
 
-      <!-- Mobile fallback inspector if screen < 960px in WCS mode -->
       <div class="wcs-mobile-inspector">${detail()}</div>
 
       <footer class="wcs-bottom">
@@ -1135,8 +1290,10 @@ function bindDuelEvents() {
 }
 
 function execute(action) {
+  const prev = snapshotState();
   try {
     act(game, 0, action);
+    triggerFxFromDiff(prev, action);
     notice = game.phase === 'end' && game.active === 0 ? `Chọn ${game.players[0].hand.length - 6} lá để bỏ xuống mộ.` : '';
     selection = null;
     tributes = [];
@@ -1150,9 +1307,13 @@ function execute(action) {
 function scheduleCPU() {
   clearTimeout(timer);
   if (game?.active !== 1 || game.winner !== null || screen !== 'duel') return;
+  const delay = fx ? 900 : 650;
   timer = setTimeout(() => {
+    const prev = snapshotState();
+    let hadFx = false;
     try {
       cpuStep(game);
+      hadFx = triggerFxFromDiff(prev, null);
       notice = game.active === 1 ? (game.log.at(-1) || '') : '';
     } catch (e) {
       notice = e.message;
@@ -1160,8 +1321,13 @@ function scheduleCPU() {
       return;
     }
     render();
-    scheduleCPU();
-  }, 600);
+    if (hadFx) {
+      clearTimeout(timer);
+      timer = setTimeout(scheduleCPU, 820);
+    } else {
+      scheduleCPU();
+    }
+  }, delay);
 }
 
 window.addEventListener('yugioh-deck-updated', () => {

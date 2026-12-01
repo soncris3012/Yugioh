@@ -14,6 +14,9 @@ let notice = '';
 let screen = 'home';
 let logOpen = false;
 let deckChoice = 'starter';
+let viewMode = localStorage.getItem('yugioh-view-v1') === 'wcs' ? 'wcs' : 'h5';
+let matchScore = { player: 0, cpu: 0 };
+let scoredCurrentGame = false;
 
 const art = id => `/cards/${id}.jpg`;
 const cardImage = (id, cls = '') => `<img class="${cls}" src="${art(id)}" alt="${esc(cards[id]?.name)}" draggable="false">`;
@@ -24,6 +27,7 @@ const spellShort = {
   66788016: 'Phá hủy quái thú ngửa có ATK thấp nhất của đối thủ.',
   53129443: 'Phá hủy toàn bộ quái thú trên sân.'
 };
+const phaseLabels = { draw: 'Draw Phase', standby: 'Standby Phase', main1: 'Main Phase 1', battle: 'Battle Phase', main2: 'Main Phase 2', end: 'End Phase' };
 
 const icons = {
   home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h5v-5h4v5h5V9.5"/></svg>`,
@@ -35,7 +39,8 @@ const icons = {
   flag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>`,
   grave: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 20v-9a5 5 0 0 1 10 0v9"/><path d="M4 20h16"/><path d="M12 8v5M9.5 10.5h5"/></svg>`,
   banish: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M7.5 16.5l9-9"/></svg>`,
-  sword: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4.5L19.5 4.5 19.5 9.5 9 20 4 15z"/><path d="M6.5 17.5L3 21"/><path d="M11 9l4 4"/></svg>`
+  sword: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4.5L19.5 4.5 19.5 9.5 9 20 4 15z"/><path d="M6.5 17.5L3 21"/><path d="M11 9l4 4"/></svg>`,
+  layout: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>`
 };
 
 const avatarHero = `
@@ -91,6 +96,11 @@ function getSavedDeckInfo() {
   }
 }
 
+function setViewMode(mode) {
+  viewMode = mode === 'wcs' ? 'wcs' : 'h5';
+  localStorage.setItem('yugioh-view-v1', viewMode);
+}
+
 function home() {
   screen = 'home';
   clearTimeout(timer);
@@ -129,6 +139,17 @@ function home() {
             <button class="switch-chip ${deckChoice === 'saved' ? 'active' : ''}" data-pick-deck="saved">
               <b>${saved ? esc(saved.name) : 'Deck cá nhân'}</b>
               <small>${saved ? (saved.valid ? `Main ${saved.main.length} · Extra ${saved.extra.length} · Side ${saved.side.length}` : `${saved.main.length} lá · Cần đủ 40–60`) : 'Chưa lưu · Mở Deck Studio'}</small>
+            </button>
+          </div>
+
+          <div class="view-switch" role="group" aria-label="Kiểu bàn đấu">
+            <button class="view-chip ${viewMode === 'h5' ? 'active' : ''}" data-pick-view="h5">
+              <b>H5 Arena</b>
+              <small>Trên – Dưới (Game)</small>
+            </button>
+            <button class="view-chip ${viewMode === 'wcs' ? 'active' : ''}" data-pick-view="wcs">
+              <b>WCS Quốc Tế</b>
+              <small>Trái Xanh – Phải Đỏ</small>
             </button>
           </div>
 
@@ -186,6 +207,13 @@ function home() {
     };
   });
 
+  app.querySelectorAll('[data-pick-view]').forEach(btn => {
+    btn.onclick = () => {
+      setViewMode(btn.dataset.pickView);
+      home();
+    };
+  });
+
   app.querySelector('[data-start]').onclick = () => {
     if (deckChoice === 'saved') {
       const info = getSavedDeckInfo();
@@ -212,6 +240,7 @@ function start(deck = STARTER, extraDeck = []) {
   tributes = [];
   logOpen = false;
   notice = '';
+  scoredCurrentGame = false;
   screen = 'duel';
   render();
 }
@@ -244,10 +273,10 @@ function guide() {
       <div class="rule-card">
         <h3>2. Sơ đồ Bàn đấu &amp; Cột</h3>
         <ul>
-          <li><b>EMZ 1 &amp; EMZ 2:</b> Nằm giữa sân, thẳng hàng dọc với <b>Cột 2</b> (MMZ 2 / STZ 2) và <b>Cột 4</b> (MMZ 4 / STZ 4).</li>
+          <li><b>EMZ 1 &amp; EMZ 2:</b> Nằm giữa sân, thẳng hàng với <b>Cột 2</b> (MMZ 2 / STZ 2) và <b>Cột 4</b> (MMZ 4 / STZ 4).</li>
           <li><b>MMZ 1–5:</b> Tối đa 5 quái thú chính (công đặt dọc, thủ/úp xoay ngang 90°).</li>
           <li><b>STZ 1–5:</b> 5 ô Phép/Bẫy; <b>STZ 1 (P)</b> &amp; <b>STZ 5 (P)</b> kiêm Pendulum Zones.</li>
-          <li><b>Rìa sân:</b> Field Spell, Extra Deck, Main Deck, Mộ (GY ngửa) và Banish đặt tách biệt ngoài thảm.</li>
+          <li><b>2 Chế độ hiển thị:</b> Đổi trực tiếp giữa <b>H5 Arena</b> (Trên–Dưới) và <b>WCS Quốc Tế</b> (Trái Xanh – Phải Đỏ).</li>
         </ul>
       </div>
       <div class="rule-card">
@@ -417,8 +446,8 @@ function handCardHTML(u, isDiscard) {
   `;
 }
 
-function detail() {
-  if (!selection) return '';
+function getSelectedData() {
+  if (!selection) return null;
   let u = null;
   if (selection.kind === 'hand') {
     u = game.players[0].hand.find(x => x.uid === selection.uid);
@@ -427,31 +456,20 @@ function detail() {
   } else if (selection.kind === 'stz') {
     u = game.players[selection.p].stz[selection.index];
   }
-  if (!u) return '';
+  if (!u) return null;
 
+  const owner = selection.kind === 'hand' ? 0 : selection.p;
   const isEnemyHidden = (selection.kind === 'field' && selection.p === 1 && u.position === 'set')
     || (selection.kind === 'stz' && selection.p === 1 && u.faceDown);
 
-  if (isEnemyHidden) {
-    return `
-      <aside class="card-inspector">
-        <button class="inspector-close" data-close-info aria-label="Đóng">×</button>
-        <div class="inspector-art">${cardBack()}</div>
-        <div class="inspector-meta">
-          <small class="card-type">LÁ ÚP · ĐỐI THỦ</small>
-          <h2>Lá bài đang úp</h2>
-          <p class="effect-text">Chưa được lật ngửa trên bàn đấu.</p>
-        </div>
-      </aside>
-    `;
-  }
+  if (isEnemyHidden) return { u, owner, hidden: true };
 
   const c = cards[u.id];
   const main = ['main1', 'main2'].includes(game.phase);
   const myTurn = game.active === 0;
   const isSpell = c.type !== 'Normal Monster';
-  const isMySetMonster = selection.kind === 'field' && selection.p === 0 && u.position === 'set';
-  const isMySetSpell = selection.kind === 'stz' && selection.p === 0 && u.faceDown;
+  const isMySet = (selection.kind === 'field' && selection.p === 0 && u.position === 'set')
+    || (selection.kind === 'stz' && selection.p === 0 && u.faceDown);
 
   let actions = '';
   if (selection.kind === 'hand' && myTurn && main) {
@@ -490,18 +508,74 @@ function detail() {
     }
   }
 
+  return { u, c, owner, hidden: false, isSpell, isMySet, actions };
+}
+
+function detail() {
+  const data = getSelectedData();
+  if (!data) return '';
+  if (data.hidden) {
+    return `
+      <aside class="card-inspector">
+        <button class="inspector-close" data-close-info aria-label="Đóng">×</button>
+        <div class="inspector-art">${cardBack()}</div>
+        <div class="inspector-meta">
+          <small class="card-type">LÁ ÚP · ĐỐI THỦ</small>
+          <h2>Lá bài đang úp</h2>
+          <p class="effect-text">Chưa được lật ngửa trên bàn đấu.</p>
+        </div>
+      </aside>
+    `;
+  }
+  const { u, c, isSpell, isMySet, actions } = data;
   return `
     <aside class="card-inspector">
       <button class="inspector-close" data-close-info aria-label="Đóng">×</button>
       <div class="inspector-art">${cardImage(u.id)}</div>
       <div class="inspector-meta">
-        <small class="card-type">${isMySetMonster || isMySetSpell ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP THUẬT' : `QUÁI THÚ · ★${c.level}`}</small>
+        <small class="card-type">${isMySet ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP THUẬT' : `QUÁI THÚ · ★${c.level}`}</small>
         <h2>${esc(c.name)}</h2>
         ${c.atk != null ? `<div class="inspector-stats"><span class="atk">ATK <b>${c.atk}</b></span><span class="def">DEF <b>${c.def}</b></span></div>` : ''}
         <p class="effect-text">${esc(spellShort[c.id] || c.desc)}</p>
         ${actions ? `<div class="inspector-actions">${actions}</div>` : ''}
       </div>
     </aside>
+  `;
+}
+
+function wcsFeatureCard(side) {
+  const data = getSelectedData();
+  const matchSide = data && data.owner === side;
+  if (!matchSide) {
+    return `
+      <div class="wcs-feature-idle">
+        ${cardBack('wcs-idle-back')}
+      </div>
+    `;
+  }
+  if (data.hidden) {
+    return `
+      <div class="wcs-feature-card">
+        <button class="wcs-clear" data-close-info aria-label="Đóng">×</button>
+        ${cardBack('wcs-feat-img')}
+        <div class="wcs-feat-meta">
+          <small>LÁ ÚP · ĐỐI THỦ</small>
+          <h3>Lá bài đang úp</h3>
+        </div>
+      </div>
+    `;
+  }
+  const { u, c, isSpell, isMySet, actions } = data;
+  return `
+    <div class="wcs-feature-card">
+      <button class="wcs-clear" data-close-info aria-label="Đóng">×</button>
+      ${cardImage(u.id, 'wcs-feat-img')}
+      <div class="wcs-feat-meta">
+        <small>${isMySet ? 'ĐANG ÚP · ' : ''}${isSpell ? 'PHÉP' : `★${c.level} · ATK ${c.atk} / DEF ${c.def}`}</small>
+        <h3>${esc(c.name)}</h3>
+        ${actions ? `<div class="wcs-feat-actions">${actions}</div>` : ''}
+      </div>
+    </div>
   `;
 }
 
@@ -515,18 +589,23 @@ function orbControl() {
   return { label: 'HẾT LƯỢT', action: 'end', disabled: false, cls: 'end' };
 }
 
-function render() {
-  if (screen !== 'duel') return;
-  const s = game, me = s.players[0], cpu = s.players[1];
-  const isDiscard = s.active === 0 && s.phase === 'end' && me.hand.length > 6;
-  const orb = orbControl();
-  const canDirectBanner = s.active === 0 && s.phase === 'battle' && selection?.kind === 'field' && selection.p === 0 && !cpu.field.some(Boolean) && me.field[selection.index]?.position === 'attack' && !me.field[selection.index]?.attacked;
-  const attackerAtk = canDirectBanner ? cards[me.field[selection.index].id].atk : 0;
+function hudIconCluster() {
+  return `
+    <div class="hud-icons">
+      <button class="hud-icon view-btn" data-toggle-view title="Đổi góc nhìn H5 / WCS Quốc tế" aria-label="Đổi góc nhìn">${icons.layout}<span>${viewMode === 'h5' ? 'WCS' : 'H5'}</span></button>
+      <button class="hud-icon" data-home title="Trang chủ" aria-label="Trang chủ">${icons.home}</button>
+      <button class="hud-icon" data-new title="Trận mới" aria-label="Trận mới">${icons.reset}</button>
+      <button class="hud-icon" data-deck title="Deck Studio" aria-label="Deck Studio">${icons.deck}</button>
+      <button class="hud-icon" data-catalog title="Kho bài" aria-label="Kho bài">${icons.catalog}</button>
+      <button class="hud-icon ${logOpen ? 'active' : ''}" data-log-toggle title="Nhật ký trận" aria-label="Nhật ký trận">${icons.log}</button>
+      <button class="hud-icon" data-guide title="Luật chuẩn" aria-label="Luật chuẩn">${icons.help}</button>
+      <button class="hud-icon danger" data-surrender title="Đầu hàng" aria-label="Đầu hàng" ${game.winner !== null ? 'disabled' : ''}>${icons.flag}</button>
+    </div>
+  `;
+}
 
-  // Opponent rows mirror 180deg horizontally: indices 4, 3, 2, 1, 0
-  const cpuOrder = [4, 3, 2, 1, 0];
-  const playerOrder = [0, 1, 2, 3, 4];
-
+function phaseStripHTML() {
+  const s = game;
   const phases = [
     { key: 'draw', label: 'DP' },
     { key: 'standby', label: 'SP' },
@@ -535,23 +614,67 @@ function render() {
     { key: 'main2', label: 'MP2' },
     { key: 'end', label: 'EP' }
   ];
+  return `
+    <div class="phase-strip" role="navigation" aria-label="6 Giai đoạn lượt đấu">
+      ${phases.map(ph => {
+        const isCurrent = s.phase === ph.key;
+        const clickable = s.active === 0 && s.winner === null && (
+          (ph.key === 'battle' && s.phase === 'main1' && s.turn > 1) ||
+          (ph.key === 'main2' && s.phase === 'battle') ||
+          (ph.key === 'end' && ['main1', 'battle', 'main2'].includes(s.phase))
+        );
+        return `<button class="phase-node ${isCurrent ? 'current' : ''}" ${clickable ? `data-phase="${ph.key}"` : 'disabled'}>${ph.label}</button>`;
+      }).join('')}
+    </div>
+  `;
+}
+
+function sharedOverlays() {
+  const s = game;
+  return `
+    ${logOpen ? `
+      <aside class="log-drawer">
+        <div class="log-head">
+          <span>NHẬT KÝ TRẬN ĐẤU</span>
+          <button data-log-toggle aria-label="Đóng">×</button>
+        </div>
+        <div class="log-items">
+          ${s.log.slice(-25).reverse().map(t => `<p>${esc(t)}</p>`).join('')}
+        </div>
+      </aside>
+    ` : ''}
+
+    ${s.winner !== null ? `
+      <div class="modal">
+        <section class="result ${s.winner === 0 ? 'win' : s.winner === 1 ? 'lose' : 'draw'}" role="dialog" aria-modal="true">
+          <small>DUEL RESULT · ${matchScore.player} - ${matchScore.cpu}</small>
+          <h1>${s.winner === 'draw' ? 'HÒA' : s.winner === 0 ? 'CHIẾN THẮNG' : 'THẤT BẠI'}</h1>
+          <p>${s.log.at(-1) ? esc(s.log.at(-1)) : ''}</p>
+          <div class="result-actions">
+            <button class="btn-battle" data-rematch>ĐẤU LẠI</button>
+            <button class="btn-cyber" data-home>TRANG CHỦ</button>
+          </div>
+        </section>
+      </div>
+    ` : ''}
+  `;
+}
+
+function renderH5() {
+  const s = game, me = s.players[0], cpu = s.players[1];
+  const isDiscard = s.active === 0 && s.phase === 'end' && me.hand.length > 6;
+  const orb = orbControl();
+  const canDirectBanner = s.active === 0 && s.phase === 'battle' && selection?.kind === 'field' && selection.p === 0 && !cpu.field.some(Boolean) && me.field[selection.index]?.position === 'attack' && !me.field[selection.index]?.attacked;
+  const attackerAtk = canDirectBanner ? cards[me.field[selection.index].id].atk : 0;
+  const cpuOrder = [4, 3, 2, 1, 0];
+  const playerOrder = [0, 1, 2, 3, 4];
 
   app.innerHTML = `
     <div class="duel-screen ${selection ? 'has-inspector' : ''}">
       <div class="stars"></div>
 
       <div class="duel-top">
-        <div class="top-left-cluster">
-          <div class="hud-icons">
-            <button class="hud-icon" data-home title="Trang chủ" aria-label="Trang chủ">${icons.home}</button>
-            <button class="hud-icon" data-new title="Trận mới" aria-label="Trận mới">${icons.reset}</button>
-            <button class="hud-icon" data-deck title="Deck Studio" aria-label="Deck Studio">${icons.deck}</button>
-            <button class="hud-icon" data-catalog title="Kho bài" aria-label="Kho bài">${icons.catalog}</button>
-            <button class="hud-icon ${logOpen ? 'active' : ''}" data-log-toggle title="Nhật ký trận" aria-label="Nhật ký trận">${icons.log}</button>
-            <button class="hud-icon" data-guide title="Luật chuẩn" aria-label="Luật chuẩn">${icons.help}</button>
-            <button class="hud-icon danger" data-surrender title="Đầu hàng" aria-label="Đầu hàng" ${s.winner !== null ? 'disabled' : ''}>${icons.flag}</button>
-          </div>
-        </div>
+        <div class="top-left-cluster">${hudIconCluster()}</div>
 
         <div class="opponent-hand" aria-label="Bài trên tay đối thủ">
           ${cpu.hand.map(() => cardBack()).join('')}
@@ -585,17 +708,14 @@ function render() {
           </button>
 
           <div class="duel-board" aria-label="Bàn đấu chuẩn Master Rule">
-            <!-- Row 1: Opponent Backrow (MainDeck B | STZ 5..1 | Extra B) -->
             ${auxZone('main-deck', 1, cpu.deck.length)}
             ${cpuOrder.map(i => stzSlot(cpu.stz[i], 1, i)).join('')}
             ${auxZone('extra-deck', 1, cpu.extra.length)}
 
-            <!-- Row 2: Opponent Frontline (GY B | MMZ 5..1 | Field Spell B) -->
             ${auxZone('grave', 1, cpu.grave.length, cpu.grave.at(-1))}
             ${cpuOrder.map(i => mmzSlot(cpu.field[i], 1, i)).join('')}
             ${auxZone('field-spell', 1)}
 
-            <!-- Row 3: Center EMZ Row (EMZ 1 aligned Col 2 / Opp MMZ 4; EMZ 2 aligned Col 4 / Opp MMZ 2) -->
             <div class="emz-spacer side-l"><span>OPP</span></div>
             <div class="emz-spacer"></div>
             <div class="zone emz" aria-label="Extra Monster Zone 1"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 1</span></div>
@@ -608,12 +728,10 @@ function render() {
             <div class="emz-spacer"></div>
             <div class="emz-spacer side-r"><span>YOU</span></div>
 
-            <!-- Row 4: Player Frontline (Field Spell A | MMZ 1..5 | GY A) -->
             ${auxZone('field-spell', 0)}
             ${playerOrder.map(i => mmzSlot(me.field[i], 0, i)).join('')}
             ${auxZone('grave', 0, me.grave.length, me.grave.at(-1))}
 
-            <!-- Row 5: Player Backrow (Extra A | STZ 1..5 | MainDeck A) -->
             ${auxZone('extra-deck', 0, me.extra.length)}
             ${playerOrder.map(i => stzSlot(me.stz[i], 0, i)).join('')}
             ${auxZone('main-deck', 0, me.deck.length)}
@@ -626,32 +744,10 @@ function render() {
           </button>
         </div>
 
-        <div class="phase-strip" role="navigation" aria-label="6 Giai đoạn lượt đấu">
-          ${phases.map(ph => {
-            const isCurrent = s.phase === ph.key;
-            const clickable = s.active === 0 && s.winner === null && (
-              (ph.key === 'battle' && s.phase === 'main1' && s.turn > 1) ||
-              (ph.key === 'main2' && s.phase === 'battle') ||
-              (ph.key === 'end' && ['main1', 'battle', 'main2'].includes(s.phase))
-            );
-            return `<button class="phase-node ${isCurrent ? 'current' : ''}" ${clickable ? `data-phase="${ph.key}"` : 'disabled'}>${ph.label}</button>`;
-          }).join('')}
-        </div>
+        ${phaseStripHTML()}
       </main>
 
       ${detail()}
-
-      ${logOpen ? `
-        <aside class="log-drawer">
-          <div class="log-head">
-            <span>NHẬT KÝ TRẬN ĐẤU</span>
-            <button data-log-toggle aria-label="Đóng">×</button>
-          </div>
-          <div class="log-items">
-            ${s.log.slice(-25).reverse().map(t => `<p>${esc(t)}</p>`).join('')}
-          </div>
-        </aside>
-      ` : ''}
 
       <div class="duel-bottom">
         <div class="hud-banner player">
@@ -686,23 +782,208 @@ function render() {
         </div>
       </div>
 
-      ${s.winner !== null ? `
-        <div class="modal">
-          <section class="result ${s.winner === 0 ? 'win' : s.winner === 1 ? 'lose' : 'draw'}">
-            <small>DUEL RESULT</small>
-            <h1>${s.winner === 'draw' ? 'HÒA' : s.winner === 0 ? 'CHIẾN THẮNG' : 'THẤT BẠI'}</h1>
-            <p>${s.log.at(-1) ? esc(s.log.at(-1)) : ''}</p>
-            <div class="result-actions">
-              <button class="btn-battle" data-rematch>ĐẤU LẠI</button>
-              <button class="btn-cyber" data-home>TRANG CHỦ</button>
-            </div>
-          </section>
-        </div>
-      ` : ''}
+      ${sharedOverlays()}
     </div>
   `;
+}
 
+function renderWCS() {
+  const s = game, me = s.players[0], cpu = s.players[1];
+  const isDiscard = s.active === 0 && s.phase === 'end' && me.hand.length > 6;
+  const orb = orbControl();
+  const canDirectBanner = s.active === 0 && s.phase === 'battle' && selection?.kind === 'field' && selection.p === 0 && !cpu.field.some(Boolean) && me.field[selection.index]?.position === 'attack' && !me.field[selection.index]?.attacked;
+  const attackerAtk = canDirectBanner ? cards[me.field[selection.index].id].atk : 0;
+  const saved = deckChoice === 'saved' ? getSavedDeckInfo() : null;
+  const playerDeckName = saved?.valid ? saved.name : 'Classic Starter';
+
+  // 5-col x 7-row WCS Broadcast table (Blue Left vs Red Right, EMZ aligned with rows 3 & 5 = Col 2 & Col 4!)
+  const rows = [0, 1, 2, 3, 4];
+
+  app.innerHTML = `
+    <div class="wcs-screen">
+      <header class="wcs-header">
+        <div class="wcs-header-tools">${hudIconCluster()}</div>
+        <div class="wcs-ribbon">
+          <div class="wcs-ribbon-side">
+            <small>MASTER RULE 2020</small>
+            <b>WCS ARENA</b>
+          </div>
+          <div class="wcs-ribbon-logo">
+            <span>YU-GI-OH!</span>
+            <small>DUEL ARENA</small>
+          </div>
+          <div class="wcs-ribbon-side right">
+            <small>${s.winner !== null ? 'FINISHED' : 'IN PROGRESS'}</small>
+            <b>LƯỢT ${s.turn} · ${s.active === 0 ? 'BẠN' : 'CPU'}</b>
+          </div>
+        </div>
+        <div class="wcs-opp-hand" aria-label="Bài đối thủ (${cpu.hand.length})">
+          <small>TAY CPU</small>
+          <div class="wcs-opp-backs">${cpu.hand.map(() => cardBack()).join('')}</div>
+          <b>${cpu.hand.length}</b>
+        </div>
+      </header>
+
+      ${notice ? `<div class="duel-toast" role="status">${esc(notice)}</div>` : ''}
+
+      <main class="wcs-stage">
+        <!-- LEFT WING: BLUE PLAYER (YOU) -->
+        <aside class="wcs-wing blue">
+          <div class="wcs-scoreboard">
+            <div class="wcs-score-top">
+              <span class="wcs-phase-pill ${s.active === 0 ? 'on' : ''}">${s.active === 0 ? phaseLabels[s.phase] : 'Đang chờ'}</span>
+              <strong class="wcs-lp">${me.lp.toLocaleString()}</strong>
+            </div>
+            <div class="wcs-cam-row">
+              <div class="wcs-avatar">${avatarHero}</div>
+              <div class="wcs-player-meta">
+                <small>BLUE SIDE</small>
+                <b>Bạn</b>
+                <span>Mộ ${me.grave.length} · Deck ${me.deck.length}</span>
+              </div>
+              <div class="wcs-match-box">${matchScore.player}</div>
+            </div>
+          </div>
+          <div class="wcs-deck-banner">
+            <b>${esc(playerDeckName)}</b>
+            <small>Deck Type</small>
+          </div>
+          <div class="wcs-feature-box">
+            ${wcsFeatureCard(0)}
+          </div>
+        </aside>
+
+        <!-- CENTER: BLUE VS RED SPLIT PLAYMAT (5 COLS x 7 ROWS) -->
+        <section class="wcs-table-wrap" aria-label="Bàn đấu WCS Blue vs Red">
+          <button class="wcs-banish left" data-banish="0" title="Banish (Bạn)">
+            ${icons.banish}
+            <span>BANISH</span>
+            <b>${me.banish.length}</b>
+          </button>
+
+          <div class="wcs-mat">
+            <!-- Row 1: Extra A | Field A | Center Brand | GY B | MainDeck B -->
+            ${auxZone('extra-deck', 0, me.extra.length)}
+            ${auxZone('field-spell', 0)}
+            <div class="wcs-center-brand"><small>WCS</small><b>DUEL</b></div>
+            ${auxZone('grave', 1, cpu.grave.length, cpu.grave.at(-1))}
+            ${auxZone('main-deck', 1, cpu.deck.length)}
+
+            <!-- Rows 2-6: 5 Monster & Spell/Trap lanes with EMZ 1 on Row 3 (index 1 = MMZ2/STZ2 vs Opp MMZ4/STZ4) & EMZ 2 on Row 5 (index 3 = MMZ4/STZ4 vs Opp MMZ2/STZ2) -->
+            ${rows.map(r => {
+              const oppIdx = 4 - r;
+              let centerCell = `<div class="wcs-lane-gap"></div>`;
+              if (r === 1) {
+                centerCell = `<div class="zone emz wcs-emz" aria-label="Extra Monster Zone 1"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 1</span></div>`;
+              } else if (r === 2) {
+                centerCell = `
+                  <div class="wcs-vs-core">
+                    <span>VS</span>
+                    ${canDirectBanner ? `<button class="direct-pill" data-direct>${icons.sword}<span>-${attackerAtk}</span></button>` : ''}
+                  </div>
+                `;
+              } else if (r === 3) {
+                centerCell = `<div class="zone emz wcs-emz" aria-label="Extra Monster Zone 2"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 2</span></div>`;
+              }
+              return `
+                ${stzSlot(me.stz[r], 0, r)}
+                ${mmzSlot(me.field[r], 0, r)}
+                ${centerCell}
+                ${mmzSlot(cpu.field[oppIdx], 1, oppIdx)}
+                ${stzSlot(cpu.stz[oppIdx], 1, oppIdx)}
+              `;
+            }).join('')}
+
+            <!-- Row 7: MainDeck A | GY A | Center Brand | Field B | Extra B -->
+            ${auxZone('main-deck', 0, me.deck.length)}
+            ${auxZone('grave', 0, me.grave.length, me.grave.at(-1))}
+            <div class="wcs-center-brand"><small>MASTER</small><b>RULE</b></div>
+            ${auxZone('field-spell', 1)}
+            ${auxZone('extra-deck', 1, cpu.extra.length)}
+          </div>
+
+          <button class="wcs-banish right" data-banish="1" title="Banish (Đối thủ)">
+            ${icons.banish}
+            <span>BANISH</span>
+            <b>${cpu.banish.length}</b>
+          </button>
+        </section>
+
+        <!-- RIGHT WING: RED OPPONENT (CPU) -->
+        <aside class="wcs-wing red">
+          <div class="wcs-scoreboard">
+            <div class="wcs-score-top">
+              <span class="wcs-phase-pill ${s.active === 1 ? 'on' : ''}">${s.active === 1 ? phaseLabels[s.phase] : 'Đang chờ'}</span>
+              <strong class="wcs-lp">${cpu.lp.toLocaleString()}</strong>
+            </div>
+            <div class="wcs-cam-row">
+              <div class="wcs-avatar">${avatarRival}</div>
+              <div class="wcs-player-meta">
+                <small>RED SIDE · CPU</small>
+                <b>Shadow Duelist</b>
+                <span>Mộ ${cpu.grave.length} · Deck ${cpu.deck.length}</span>
+              </div>
+              <div class="wcs-match-box">${matchScore.cpu}</div>
+            </div>
+          </div>
+          <div class="wcs-deck-banner">
+            <b>Classic Starter</b>
+            <small>Deck Type</small>
+          </div>
+          <div class="wcs-feature-box">
+            ${wcsFeatureCard(1)}
+          </div>
+        </aside>
+      </main>
+
+      <!-- Mobile fallback inspector if screen < 960px in WCS mode -->
+      <div class="wcs-mobile-inspector">${detail()}</div>
+
+      <footer class="wcs-bottom">
+        <div class="wcs-bottom-left">${phaseStripHTML()}</div>
+        <div class="hand-dock">
+          <div class="hand ${isDiscard ? 'discarding' : ''}">
+            ${me.hand.map(u => handCardHTML(u, isDiscard)).join('')}
+          </div>
+        </div>
+        <div class="corner-controls">
+          <div class="orb-wrap">
+            ${s.active === 0 && s.phase === 'main1' && s.turn > 1 && s.winner === null ? `<button class="sub-phase-btn" data-phase="end">HẾT LƯỢT</button>` : ''}
+            ${s.active === 0 && s.phase === 'battle' && s.winner === null ? `<button class="sub-phase-btn" data-phase="main2">MAIN 2</button>` : ''}
+            <button class="phase-orb ${orb.cls}" ${orb.action ? `data-phase="${orb.action}"` : ''} ${orb.disabled ? 'disabled' : ''}>
+              <span>${orb.label}</span>
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      ${sharedOverlays()}
+    </div>
+  `;
+}
+
+function render() {
+  if (screen !== 'duel') return;
+  if (game.winner !== null && !scoredCurrentGame) {
+    if (game.winner === 0) matchScore.player++;
+    else if (game.winner === 1) matchScore.cpu++;
+    scoredCurrentGame = true;
+  }
+
+  if (viewMode === 'wcs') renderWCS();
+  else renderH5();
+
+  bindDuelEvents();
+}
+
+function bindDuelEvents() {
+  const s = game, me = s.players[0];
   bindCommon();
+
+  app.querySelector('[data-toggle-view]')?.addEventListener('click', () => {
+    setViewMode(viewMode === 'h5' ? 'wcs' : 'h5');
+    render();
+  });
 
   app.querySelectorAll('[data-log-toggle]').forEach(el => {
     el.onclick = () => { logOpen = !logOpen; render(); };
@@ -727,10 +1008,12 @@ function render() {
     };
   });
 
-  app.querySelector('[data-close-info]')?.addEventListener('click', () => {
-    selection = null;
-    tributes = [];
-    render();
+  app.querySelectorAll('[data-close-info]').forEach(el => {
+    el.addEventListener('click', () => {
+      selection = null;
+      tributes = [];
+      render();
+    });
   });
 
   app.querySelector('[data-rematch]')?.addEventListener('click', () => {
@@ -803,15 +1086,13 @@ function render() {
   app.querySelectorAll('[data-phase]').forEach(b => {
     b.onclick = () => execute({ type: 'phase', phase: b.dataset.phase });
   });
-  app.querySelector('[data-summon]')?.addEventListener('click', () => execute({ type: 'summon', uid: selection.uid, tributes }));
-  app.querySelector('[data-set]')?.addEventListener('click', () => execute({ type: 'summon', uid: selection.uid, tributes, set: true }));
-  app.querySelector('[data-spell]')?.addEventListener('click', () => execute({ type: 'spell', uid: selection.uid }));
-  app.querySelector('[data-set-spell]')?.addEventListener('click', () => execute({ type: 'set_spell', uid: selection.uid }));
-  app.querySelector('[data-spell-stz]')?.addEventListener('click', e => execute({ type: 'spell', stzSlot: Number(e.currentTarget.dataset.spellStz) }));
-  app.querySelector('[data-position]')?.addEventListener('click', () => execute({ type: 'position', slot: selection.index }));
-  app.querySelectorAll('[data-direct]').forEach(el => {
-    el.addEventListener('click', () => execute({ type: 'attack', from: selection.index, to: null }));
-  });
+  app.querySelectorAll('[data-summon]').forEach(el => el.addEventListener('click', () => execute({ type: 'summon', uid: selection.uid, tributes })));
+  app.querySelectorAll('[data-set]').forEach(el => el.addEventListener('click', () => execute({ type: 'summon', uid: selection.uid, tributes, set: true })));
+  app.querySelectorAll('[data-spell]').forEach(el => el.addEventListener('click', () => execute({ type: 'spell', uid: selection.uid })));
+  app.querySelectorAll('[data-set-spell]').forEach(el => el.addEventListener('click', () => execute({ type: 'set_spell', uid: selection.uid })));
+  app.querySelectorAll('[data-spell-stz]').forEach(el => el.addEventListener('click', e => execute({ type: 'spell', stzSlot: Number(e.currentTarget.dataset.spellStz) })));
+  app.querySelectorAll('[data-position]').forEach(el => el.addEventListener('click', () => execute({ type: 'position', slot: selection.index })));
+  app.querySelectorAll('[data-direct]').forEach(el => el.addEventListener('click', () => execute({ type: 'attack', from: selection.index, to: null })));
 
   app.querySelectorAll('[data-grave]').forEach(b => {
     b.onclick = () => {

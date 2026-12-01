@@ -9,5 +9,5 @@ let data;try{await access('cards-data.json');data=JSON.parse(await (await import
 for(const id of ids)if(!data.find(c=>c.id===id))throw Error(`Missing starter card ${id}`);
 await writeFile('dist/cards-data.json',JSON.stringify(data));
 // Download each starter artwork once per deployment; browsers use our own static hosting.
-for(let i=0;i<data.length;i+=3){await Promise.all(data.slice(i,i+3).map(async c=>{const r=await get(c.card_images[0].image_url);await writeFile(`dist/cards/${c.id}.jpg`,new Uint8Array(await r.arrayBuffer()))}));}
+for(let i=0;i<data.length;i+=10){await Promise.all(data.slice(i,i+10).map(async c=>{const r=await get(c.card_images[0].image_url);await writeFile(`dist/cards/${c.id}.jpg`,new Uint8Array(await r.arrayBuffer()))}));}
 console.log(`Built duel with ${data.length} real cards and self-hosted artworks.`);

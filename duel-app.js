@@ -168,6 +168,15 @@ const slashSvg = `
   <path d="M22 24 L98 98" stroke="#7de5ff" stroke-width="6" stroke-linecap="round"/>
 </svg>`;
 
+const magicCircleSvg = `
+<svg viewBox="0 0 120 120" class="magic-circle-svg" aria-hidden="true">
+  <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="10 5"/>
+  <circle cx="60" cy="60" r="42" fill="none" stroke="currentColor" stroke-width="1.8"/>
+  <polygon points="60,8 105,86 15,86" fill="none" stroke="currentColor" stroke-width="2"/>
+  <polygon points="60,112 15,34 105,34" fill="none" stroke="currentColor" stroke-width="2"/>
+  <circle cx="60" cy="60" r="14" fill="none" stroke="currentColor" stroke-width="2"/>
+</svg>`;
+
 function getSavedDeckInfo() {
   try {
     const saved = JSON.parse(localStorage.getItem('yugioh-deck-v1'));
@@ -460,6 +469,10 @@ function snapshotState() {
       game.players[0].field.map(u => u ? { uid: u.uid, id: u.id, pos: u.position, atk: u.attacked } : null),
       game.players[1].field.map(u => u ? { uid: u.uid, id: u.id, pos: u.position, atk: u.attacked } : null)
     ],
+    stz: [
+      game.players[0].stz.map(u => u ? { uid: u.uid, id: u.id, faceDown: u.faceDown } : null),
+      game.players[1].stz.map(u => u ? { uid: u.uid, id: u.id, faceDown: u.faceDown } : null)
+    ],
     graveLen: [game.players[0].grave.length, game.players[1].grave.length],
     logLen: game.log.length
   };
@@ -470,6 +483,7 @@ function triggerFxFromDiff(prev, action) {
     summon: null,
     attacker: null,
     target: null,
+    spellCast: null,
     shattered: [],
     lpDelta: [game.players[0].lp - prev.lp[0], game.players[1].lp - prev.lp[1]],
     cutin: null
@@ -510,16 +524,31 @@ function triggerFxFromDiff(prev, action) {
     }
   }
 
-  // Detect spell activation cut-in
+  // Detect spell activation 3D cast & cut-in
   const lastLog = game.log.slice(prev.logLen).find(l => l.includes('kích hoạt '));
   if (lastLog) {
     const spellId = Object.keys(SPELLS).map(Number).find(id => lastLog.includes(cards[id]?.name));
     if (spellId) {
-      nextFx.cutin = { kind: 'spell', id: spellId, name: cards[spellId].name, sub: spellShort[spellId] || 'KÍCH HOẠT PHÉP', attr: SPELLS[spellId] };
+      const effect = SPELLS[spellId];
+      const caster = lastLog.startsWith('Bạn') ? 0 : 1;
+      const vacated = prev.stz[caster].findIndex((u, idx) => u && !game.players[caster].stz[idx]);
+      const slot = Number.isInteger(action?.stzSlot) ? action.stzSlot : (vacated >= 0 ? vacated : Math.max(0, prev.stz[caster].indexOf(null)));
+      const foe = 1 - caster;
+      const fissureHit = effect === 'fissure' ? nextFx.shattered.find(x => x.p === foe) : null;
+      nextFx.spellCast = {
+        p: caster,
+        i: slot,
+        id: spellId,
+        effect,
+        target: fissureHit
+          ? { p: foe, i: fissureHit.i }
+          : (effect === 'burn' ? { direct: foe } : (effect === 'heal' ? { self: caster } : { board: true }))
+      };
+      nextFx.cutin = { kind: 'spell', id: spellId, name: cards[spellId].name, sub: spellShort[spellId] || 'KÍCH HOẠT PHÉP', attr: effect };
     }
   }
 
-  const hasAny = nextFx.summon || nextFx.attacker || nextFx.target || nextFx.shattered.length || nextFx.lpDelta[0] || nextFx.lpDelta[1] || nextFx.cutin;
+  const hasAny = nextFx.summon || nextFx.attacker || nextFx.target || nextFx.spellCast || nextFx.shattered.length || nextFx.lpDelta[0] || nextFx.lpDelta[1] || nextFx.cutin;
   if (!hasAny) return false;
 
   fx = nextFx;
@@ -581,6 +610,75 @@ function runAttackFlight() {
   layer.append(impact);
 }
 
+function runSpellCastFX() {
+  const sc = fx?.spellCast;
+  if (!sc) return;
+  const layer = document.querySelector('.fx-layer');
+  const sEl = document.querySelector(`[data-stz="${sc.p},${sc.i}"]`);
+  if (!layer || !sEl) return;
+
+  const sr = sEl.getBoundingClientRect();
+  const sx = sr.left + sr.width / 2;
+  const sy = sr.top + sr.height / 2;
+  let tEl = null;
+  if (sc.target?.p != null) {
+    tEl = document.querySelector(`[data-zone="${sc.target.p},${sc.target.i}"]`);
+  } else if (sc.target?.direct != null || sc.target?.self != null) {
+    const side = sc.target.direct ?? sc.target.self;
+    tEl = document.querySelector(viewMode === 'wcs'
+      ? (side === 1 ? '.wcs-wing.red .wcs-scoreboard' : '.wcs-wing.blue .wcs-scoreboard')
+      : (side === 1 ? '.hud-banner.opponent' : '.hud-banner.player'));
+  } else {
+    tEl = document.querySelector(viewMode === 'wcs' ? '.wcs-mat' : '.duel-board');
+  }
+  if (!tEl) return;
+
+  const tr = tEl.getBoundingClientRect();
+  const tx = tr.left + tr.width / 2;
+  const ty = tr.top + tr.height / 2;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const dist = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+
+  if (dist > 12) {
+    const bolt = document.createElement('div');
+    bolt.className = `fx-spell-bolt spell-${sc.effect}`;
+    bolt.style.cssText = `left:${sx}px;top:${sy}px;width:${dist}px;transform:translateY(-50%) rotate(${angle}deg);`;
+    layer.append(bolt);
+  }
+
+  if (sc.effect === 'darkhole') {
+    const vortex = document.createElement('div');
+    vortex.className = 'fx-darkhole-vortex';
+    vortex.style.cssText = `left:${tx}px;top:${ty}px;`;
+    vortex.innerHTML = `<span class="vortex-ring r1"></span><span class="vortex-ring r2"></span><span class="vortex-core"></span>`;
+    layer.append(vortex);
+  } else if (sc.effect === 'fissure') {
+    const rift = document.createElement('div');
+    rift.className = 'fx-fissure-rift';
+    rift.style.cssText = `left:${tx}px;top:${ty}px;`;
+    rift.innerHTML = `<span class="rift-crack"></span>${slashSvg}`;
+    layer.append(rift);
+  } else if (sc.effect === 'burn') {
+    const orb = document.createElement('div');
+    orb.className = 'fx-spell-orb spell-burn';
+    orb.style.cssText = `left:${sx}px;top:${sy}px;--dx:${dx}px;--dy:${dy}px;`;
+    layer.append(orb);
+    const impact = document.createElement('div');
+    impact.className = 'fx-impact';
+    impact.style.cssText = `left:${tx}px;top:${ty}px;`;
+    impact.innerHTML = `<span class="impact-ring"></span>${slashSvg}`;
+    layer.append(impact);
+  } else if (sc.effect === 'heal') {
+    const pillar = document.createElement('div');
+    pillar.className = 'fx-heal-pillar';
+    pillar.style.cssText = `left:${tx}px;top:${ty}px;`;
+    pillar.innerHTML = `${magicCircleSvg}<span class="heal-beam"></span>`;
+    layer.append(pillar);
+  }
+}
+
 function mmzSlot(u, p, i) {
   const s = game;
   const hidden = u?.position === 'set';
@@ -610,7 +708,8 @@ function mmzSlot(u, p, i) {
         ${hidden ? cardBack('defense-back') : cardImage(u.id, `card-pedestal ${posCls}`)}
       </div>
       ${isHolo ? `
-        <div class="holo-projection ${u.position === 'defense' ? 'def-stance' : 'atk-stance'} ${isSummoned ? 'summoning' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
+        <div class="holo-projection ${highLevel ? 'boss-holo' : ''} ${u.position === 'defense' ? 'def-stance' : 'atk-stance'} ${isSummoned ? 'summoning' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
+          ${highLevel ? `<span class="boss-circle-3d">${magicCircleSvg}</span>` : ''}
           <span class="holo-beam"></span>
           <img class="holo-sprite" data-holo="${u.id}" src="${holoSrc}" alt="" draggable="false">
         </div>
@@ -655,6 +754,7 @@ function stzSlot(u, p, i) {
   const isPendulum = i === 0 || i === 4;
   const selected = selection?.kind === 'stz' && selection.p === p && selection.index === i;
   const label = isPendulum ? `STZ ${i + 1} (P)` : `STZ ${i + 1}`;
+  const castingSpell = !u && fx?.spellCast?.p === p && fx?.spellCast?.i === i ? fx.spellCast : null;
   let inner = `<span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span>`;
   if (u) {
     inner += `
@@ -663,10 +763,30 @@ function stzSlot(u, p, i) {
       </div>
       <span class="zone-badge ${u.faceDown ? 'set' : 'spell-on'}">${u.faceDown ? 'ÚP' : 'PHÉP'}</span>
     `;
+  } else if (castingSpell) {
+    const holoSrc = ensureHoloSprite(castingSpell.id) || art(castingSpell.id);
+    inner += `
+      <span class="spell-ring-3d spell-${castingSpell.effect}">${magicCircleSvg}</span>
+      <div class="zone-card stz-card has-holo">
+        ${cardImage(castingSpell.id, 'card-pedestal')}
+      </div>
+      <div class="spell-holo-projection spell-${castingSpell.effect}">
+        <span class="holo-beam spell"></span>
+        <img class="holo-sprite" data-holo="${castingSpell.id}" src="${holoSrc}" alt="" draggable="false">
+      </div>
+      <span class="zone-badge spell-on">KÍCH HOẠT</span>
+    `;
   } else {
     inner += `<span class="zone-tag ${isPendulum ? 'pendulum' : ''}">${isPendulum ? '◇ ' : ''}${label}</span>`;
   }
-  return `<button class="zone stz ${u ? 'filled' : 'empty'} ${isPendulum ? 'pendulum-slot' : ''} ${selected ? 'selected' : ''}" data-stz="${p},${i}" aria-label="${label} ${p ? 'đối thủ' : 'của bạn'}">${inner}</button>`;
+  const cls = [
+    'zone stz',
+    (u || castingSpell) ? 'filled' : 'empty',
+    isPendulum ? 'pendulum-slot' : '',
+    selected ? 'selected' : '',
+    castingSpell ? `fx-spell-cast spell-${castingSpell.effect}` : ''
+  ].filter(Boolean).join(' ');
+  return `<button class="${cls}" data-stz="${p},${i}" aria-label="${label} ${p ? 'đối thủ' : 'của bạn'}">${inner}</button>`;
 }
 
 function auxZone(kind, p, count = 0, topCard = null) {
@@ -1278,6 +1398,9 @@ function render() {
   bindDuelEvents();
   if (fx?.attacker && fx?.target) {
     requestAnimationFrame(runAttackFlight);
+  }
+  if (fx?.spellCast) {
+    requestAnimationFrame(runSpellCastFX);
   }
 }
 

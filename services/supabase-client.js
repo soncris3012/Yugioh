@@ -64,7 +64,7 @@ export async function subscribeAuthChanges(callback) {
 
 export async function signUpAccount({ email, password, username }) {
   const sb = await getSupabaseClient();
-  if (!sb) throw new Error('Chưa cấu hình Supabase URL & Publishable Key.');
+  if (!sb) throw new Error('Hệ thống tài khoản chưa sẵn sàng. Vui lòng thử lại sau.');
   const cleanName = String(username || '').trim().slice(0, 24);
   if (cleanName.length < 2) throw new Error('Tên Duelist phải dài từ 2–24 ký tự.');
   const { data, error } = await sb.auth.signUp({
@@ -78,7 +78,7 @@ export async function signUpAccount({ email, password, username }) {
 
 export async function signInAccount({ email, password }) {
   const sb = await getSupabaseClient();
-  if (!sb) throw new Error('Chưa cấu hình Supabase URL & Publishable Key.');
+  if (!sb) throw new Error('Hệ thống tài khoản chưa sẵn sàng. Vui lòng thử lại sau.');
   const { data, error } = await sb.auth.signInWithPassword({
     email: String(email || '').trim(),
     password
@@ -95,7 +95,7 @@ export async function signOutAccount() {
 
 function translateAuthError(msg = '') {
   if (/Invalid login credentials/i.test(msg)) return 'Email hoặc mật khẩu chưa đúng.';
-  if (/Email not confirmed/i.test(msg)) return 'Email chưa được xác nhận. Hãy kiểm tra hộp thư hoặc tắt Confirm Email trong Supabase.';
+  if (/Email not confirmed/i.test(msg)) return 'Email chưa được xác nhận. Vui lòng kiểm tra hộp thư để kích hoạt tài khoản.';
   if (/User already registered/i.test(msg)) return 'Email này đã được đăng ký.';
   if (/Password should be at least/i.test(msg)) return 'Mật khẩu cần tối thiểu 6 ký tự.';
   return msg || 'Không thể xác thực tài khoản.';
@@ -105,7 +105,7 @@ export async function fetchMyProfile(user) {
   const sb = await getSupabaseClient();
   if (!sb || !user?.id) return null;
   const { data, error } = await sb
-    .from('profiles')
+    .from('ygo_profiles')
     .select('id, username, avatar_url, elo, wins, losses, created_at')
     .eq('id', user.id)
     .maybeSingle();
@@ -114,7 +114,7 @@ export async function fetchMyProfile(user) {
 
   const fallbackName = String(user.user_metadata?.username || user.email?.split('@')[0] || 'Duelist').trim().slice(0, 24);
   const { data: created, error: insErr } = await sb
-    .from('profiles')
+    .from('ygo_profiles')
     .upsert({ id: user.id, username: fallbackName }, { onConflict: 'id' })
     .select('id, username, avatar_url, elo, wins, losses, created_at')
     .single();
@@ -128,7 +128,7 @@ export async function updateMyUsername(userId, username) {
   const clean = String(username || '').trim().slice(0, 24);
   if (clean.length < 2) throw new Error('Tên Duelist tối thiểu 2 ký tự.');
   const { data, error } = await sb
-    .from('profiles')
+    .from('ygo_profiles')
     .update({ username: clean })
     .eq('id', userId)
     .select('id, username, avatar_url, elo, wins, losses')
@@ -141,7 +141,7 @@ export async function listMyCloudDecks(userId) {
   const sb = await getSupabaseClient();
   if (!sb || !userId) return [];
   const { data, error } = await sb
-    .from('decks')
+    .from('ygo_decks')
     .select('id, user_id, deck_name, cards_json, is_active, updated_at')
     .eq('user_id', userId)
     .order('is_active', { ascending: false })
@@ -160,8 +160,8 @@ export async function saveCloudDeck({ id = null, userId, name, main, extra = [],
     is_active: Boolean(isActive)
   };
   const query = id
-    ? sb.from('decks').update(payload).eq('id', id).eq('user_id', userId)
-    : sb.from('decks').insert(payload);
+    ? sb.from('ygo_decks').update(payload).eq('id', id).eq('user_id', userId)
+    : sb.from('ygo_decks').insert(payload);
   const { data, error } = await query.select('id, deck_name, cards_json, is_active, updated_at').single();
   if (error) throw new Error(error.message);
   return data;
@@ -171,7 +171,7 @@ export async function activateCloudDeck(userId, deckId) {
   const sb = await getSupabaseClient();
   if (!sb || !userId || !deckId) return null;
   const { data, error } = await sb
-    .from('decks')
+    .from('ygo_decks')
     .update({ is_active: true })
     .eq('id', deckId)
     .eq('user_id', userId)
@@ -185,7 +185,7 @@ export async function deleteCloudDeck(userId, deckId) {
   const sb = await getSupabaseClient();
   if (!sb || !userId || !deckId) return;
   const { error } = await sb
-    .from('decks')
+    .from('ygo_decks')
     .delete()
     .eq('id', deckId)
     .eq('user_id', userId);
@@ -196,7 +196,7 @@ export async function fetchLeaderboard(limit = 10) {
   const sb = await getSupabaseClient();
   if (!sb) return [];
   const { data, error } = await sb
-    .from('profiles')
+    .from('ygo_profiles')
     .select('id, username, elo, wins, losses')
     .order('elo', { ascending: false })
     .order('wins', { ascending: false })
@@ -209,7 +209,7 @@ export async function fetchMatchHistory(userId, limit = 12) {
   const sb = await getSupabaseClient();
   if (!sb || !userId) return [];
   const { data, error } = await sb
-    .from('matches')
+    .from('ygo_matches')
     .select('id, room_code, player1_id, player2_id, mode, winner_id, player1_elo_delta, player2_elo_delta, turn_count, created_at')
     .or(`player1_id.eq.${userId},player2_id.eq.${userId}`)
     .order('created_at', { ascending: false })

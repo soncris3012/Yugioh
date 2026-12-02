@@ -1,7 +1,6 @@
 import {
-  clearCloudOverrides,
   getCloudConfig,
-  saveCloudConfig
+  loadRuntimeDefaults
 } from '../services/config.js';
 import {
   activateCloudDeck,
@@ -17,6 +16,7 @@ import {
 } from '../services/supabase-client.js';
 import { MATCH_MODES } from '../shared/contracts.js';
 import { OnlineSocketAdapter } from '../transports/online-socket-adapter.js';
+import { SupabasePvpAdapter } from '../transports/supabase-pvp-adapter.js';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -29,76 +29,6 @@ function createOverlay(label) {
   return { root, body: root.querySelector('.cloud-modal') };
 }
 
-export function openCloudSettingsModal({ onSaved } = {}) {
-  const { root, body } = createOverlay('Cấu hình Supabase & Server PvP');
-  const cfg = getCloudConfig();
-  body.innerHTML = `
-    <button class="close" aria-label="Đóng">×</button>
-    <span class="eyebrow">CẤU HÌNH KẾT NỐI</span>
-    <h2>Supabase &amp; PvP Server</h2>
-    <p class="cloud-sub">Nhập thông số Project Supabase (Auth + DB) và URL Server Node.js Socket.IO. Lưu trong trình duyệt hoặc qua <code>runtime-config.json</code>.</p>
-    <form class="cloud-form" id="cfg-form">
-      <label>Supabase Project URL
-        <input id="cfg-url" type="url" placeholder="https://xxxxx.supabase.co" value="${esc(cfg.supabaseUrl)}">
-      </label>
-      <label>Supabase Publishable / Anon Key
-        <input id="cfg-key" type="text" placeholder="sb_publishable_... hoặc eyJ..." value="${esc(cfg.supabaseKey)}">
-      </label>
-      <label>Server PvP URL (Node.js + Socket.IO)
-        <input id="cfg-pvp" type="url" placeholder="http://localhost:3001 hoặc https://your-pvp.onrender.com" value="${esc(cfg.pvpServerUrl)}">
-      </label>
-      <div class="cloud-status" id="cfg-status"></div>
-      <div class="cloud-actions">
-        <button type="submit" class="btn-battle">LƯU CẤU HÌNH</button>
-        <button type="button" class="btn-cyber" id="cfg-ping">KIỂM TRA SERVER</button>
-        <button type="button" class="btn-cyber" id="cfg-reset">MẶC ĐỊNH</button>
-      </div>
-    </form>
-  `;
-  const close = () => root.remove();
-  body.querySelector('.close').onclick = close;
-  root.onclick = e => { if (e.target === root) close(); };
-
-  const status = msg => { body.querySelector('#cfg-status').textContent = msg; };
-
-  body.querySelector('#cfg-ping').onclick = async () => {
-    const pvpUrl = body.querySelector('#cfg-pvp').value.trim().replace(/\/+$/, '');
-    if (!pvpUrl) { status('Chưa nhập URL Server PvP.'); return; }
-    status('Đang kiểm tra /health...');
-    try {
-      const r = await fetch(`${pvpUrl}/health`, { signal: AbortSignal.timeout(5000) });
-      const data = await r.json();
-      status(r.ok && data.ok
-        ? `Server OK · Phòng: ${data.rooms ?? 0} · Hàng đợi: ${data.queued ?? 0} · Supabase Auth: ${data.supabaseAuthConfigured ? 'Đã bật' : 'Chế độ Dev/Chưa cấu hình'}`
-        : 'Server phản hồi lỗi.');
-    } catch {
-      status('Không kết nối được Server PvP. Kiểm tra đã chạy npm run server hoặc URL deploy chưa.');
-    }
-  };
-
-  body.querySelector('#cfg-reset').onclick = () => {
-    const next = clearCloudOverrides();
-    body.querySelector('#cfg-url').value = next.supabaseUrl;
-    body.querySelector('#cfg-key').value = next.supabaseKey;
-    body.querySelector('#cfg-pvp').value = next.pvpServerUrl;
-    status('Đã đặt lại cấu hình mặc định.');
-    onSaved?.(next);
-  };
-
-  body.querySelector('#cfg-form').onsubmit = e => {
-    e.preventDefault();
-    const next = saveCloudConfig({
-      supabaseUrl: body.querySelector('#cfg-url').value,
-      supabaseKey: body.querySelector('#cfg-key').value,
-      pvpServerUrl: body.querySelector('#cfg-pvp').value
-    });
-    window.dispatchEvent(new CustomEvent('yugioh-cloud-config-updated'));
-    status('Đã lưu cấu hình.');
-    onSaved?.(next);
-    setTimeout(close, 300);
-  };
-}
-
 export async function openAuthModal({
   session,
   profile,
@@ -106,6 +36,7 @@ export async function openAuthModal({
   onOpenDeckEditor,
   onSyncDeckToLocal
 } = {}) {
+  await loadRuntimeDefaults();
   const { root, body } = createOverlay('Tài khoản Duelist');
   const close = () => root.remove();
 
@@ -114,16 +45,15 @@ export async function openAuthModal({
     const configured = Boolean(cfg.supabaseUrl && cfg.supabaseKey);
     body.innerHTML = `
       <button class="close" aria-label="Đóng">×</button>
-      <span class="eyebrow">DUELIST ACCOUNT · SUPABASE AUTH</span>
+      <span class="eyebrow">TÀI KHOẢN DUELIST</span>
       <h2>${mode === 'register' ? 'Đăng ký Duelist' : 'Đăng nhập Duelist'}</h2>
       <div class="cloud-tabs">
         <button type="button" class="${mode === 'login' ? 'active' : ''}" data-auth-tab="login">Đăng nhập</button>
         <button type="button" class="${mode === 'register' ? 'active' : ''}" data-auth-tab="register">Đăng ký</button>
-        <button type="button" data-open-settings>⚙ Cấu hình</button>
       </div>
       ${!configured ? `
         <div class="cloud-warn">
-          Chưa cấu hình Supabase URL &amp; Key. Bấm <b>⚙ Cấu hình</b> để kết nối Project Supabase của bạn (hoặc xem file <code>supabase/README.md</code>).
+          Hệ thống tài khoản hiện đang bảo trì. Bạn vẫn có thể chơi các chế độ đấu với CPU bình thường.
         </div>
       ` : ''}
       <form class="cloud-form" id="auth-form">
@@ -149,9 +79,6 @@ export async function openAuthModal({
     body.querySelectorAll('[data-auth-tab]').forEach(b => {
       b.onclick = () => renderSignedOut(b.dataset.authTab);
     });
-    body.querySelector('[data-open-settings]').onclick = () => {
-      openCloudSettingsModal({ onSaved: () => renderSignedOut(mode) });
-    };
     body.querySelector('#auth-form').onsubmit = async e => {
       e.preventDefault();
       const msgEl = body.querySelector('#auth-msg');
@@ -164,7 +91,7 @@ export async function openAuthModal({
           const username = body.querySelector('#auth-username').value;
           const data = await signUpAccount({ email, password, username });
           if (!data.session) {
-            msgEl.textContent = 'Đăng ký thành công! Vui lòng xác nhận Email rồi đăng nhập (hoặc tắt Confirm Email trong Supabase Auth).';
+            msgEl.textContent = 'Đăng ký thành công! Vui lòng kiểm tra hộp thư để xác nhận Email rồi đăng nhập.';
             return;
           }
         } else {
@@ -197,7 +124,7 @@ export async function openAuthModal({
 
     body.innerHTML = `
       <button class="close" aria-label="Đóng">×</button>
-      <span class="eyebrow">HỒ SƠ DUELIST · SUPABASE</span>
+      <span class="eyebrow">HỒ SƠ DUELIST</span>
       <div class="profile-summary">
         <div>
           <h2>${esc(activeProfile.username)}</h2>
@@ -213,7 +140,6 @@ export async function openAuthModal({
         <button type="button" class="${tab === 'profile' ? 'active' : ''}" data-acc-tab="profile">Bộ bài Cloud (${cloudDecks.length})</button>
         <button type="button" class="${tab === 'rank' ? 'active' : ''}" data-acc-tab="rank">Bảng xếp hạng</button>
         <button type="button" class="${tab === 'history' ? 'active' : ''}" data-acc-tab="history">Lịch sử đấu</button>
-        <button type="button" data-open-settings>⚙ Server</button>
       </div>
 
       ${tab === 'profile' ? `
@@ -275,9 +201,6 @@ export async function openAuthModal({
     body.querySelectorAll('[data-acc-tab]').forEach(b => {
       b.onclick = () => renderSignedIn(b.dataset.accTab);
     });
-    body.querySelector('[data-open-settings]').onclick = () => {
-      openCloudSettingsModal({ onSaved: () => renderSignedIn(tab) });
-    };
     body.querySelector('#acc-logout').onclick = async () => {
       await signOutAccount();
       await onAuthUpdated?.();
@@ -328,9 +251,8 @@ export async function openPvpLobbyModal({
   onStartBotMatch,
   onOpenAuth
 } = {}) {
+  await loadRuntimeDefaults();
   const { root, body } = createOverlay('Sảnh Đấu PvP Online');
-  const cfg = getCloudConfig();
-  const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
 
   let tab = 'private'; // 'private' | 'ranked'
   let adapter = null;
@@ -343,7 +265,6 @@ export async function openPvpLobbyModal({
   let handedOff = false;
 
   const myUserId = () => profile?.id || session?.user?.id || null;
-  let devGuestId = sessionStorage.getItem('yugioh-dev-guest-id') || `guest_${Math.random().toString(36).slice(2, 8)}`;
 
   function stopSearchTimer() {
     clearInterval(searchTimer);
@@ -363,35 +284,36 @@ export async function openPvpLobbyModal({
     root.remove();
   }
 
-  async function ensureConnected({ useDevGuest = false } = {}) {
+  async function ensureConnected() {
     if (adapter?.connected) return adapter;
+    await loadRuntimeDefaults();
     const latestCfg = getCloudConfig();
-    if (!latestCfg.pvpServerUrl) {
-      throw new Error('Chưa cấu hình URL Server PvP (Node.js + Socket.IO).');
+    const token = session?.access_token || '';
+    if (!token) {
+      throw new Error('Vui lòng đăng nhập tài khoản Duelist để đấu PvP.');
     }
-    let token = session?.access_token || '';
-    let userMeta = {
+    const userMeta = {
       username: profile?.username || session?.user?.email?.split('@')[0] || 'Duelist',
       elo: profile?.elo ?? 1000
     };
-    if (!token && useDevGuest && isLocalHost) {
-      sessionStorage.setItem('yugioh-dev-guest-id', devGuestId);
-      const guestName = `Duelist_${devGuestId.slice(-4)}`;
-      token = `dev:${devGuestId}:${guestName}`;
-      userMeta = { username: guestName, elo: 1000 };
-    }
-    if (!token) {
-      throw new Error('Vui lòng đăng nhập tài khoản để đấu PvP.');
-    }
 
     const deck = getActiveDeck();
-    adapter = new OnlineSocketAdapter({
-      serverUrl: latestCfg.pvpServerUrl,
-      token,
-      profile: userMeta,
-      deck,
-      mode: tab === 'ranked' ? MATCH_MODES.RANKED : MATCH_MODES.PRIVATE
-    });
+    const matchMode = tab === 'ranked' ? MATCH_MODES.RANKED : MATCH_MODES.PRIVATE;
+    adapter = latestCfg.pvpServerUrl
+      ? new OnlineSocketAdapter({
+          serverUrl: latestCfg.pvpServerUrl,
+          token,
+          profile: userMeta,
+          deck,
+          mode: matchMode
+        })
+      : new SupabasePvpAdapter({
+          apiUrl: '/api/pvp',
+          token,
+          profile: userMeta,
+          deck,
+          mode: matchMode
+        });
     unbindLobby = adapter.onLobbyEvent(({ type, payload }) => {
       if (type === 'room_updated') {
         room = payload;
@@ -421,15 +343,15 @@ export async function openPvpLobbyModal({
 
   function renderLobby() {
     const deck = getActiveDeck();
-    const myId = myUserId() || devGuestId;
-    const mySeat = room?.players?.find(p => p.userId === myId || (adapter?.connected && room.players.length === 1)) || null;
+    const myId = myUserId();
+    const mySeat = room?.players?.find(p => p.userId === myId) || null;
     const isHost = Boolean(room && mySeat && room.players[0]?.userId === mySeat.userId);
     const bothReady = Boolean(room && room.players.length === 2 && room.players.every(p => p.ready));
     const eloRangeText = searchSeconds > 25 ? 'Toàn Server (Không giới hạn ELO)' : searchSeconds > 10 ? '±250 ELO' : '±100 ELO';
 
     body.innerHTML = `
       <button class="close" aria-label="Đóng">×</button>
-      <span class="eyebrow">PVP REALTIME · SOCKET.IO SERVER</span>
+      <span class="eyebrow">SẢNH ĐẤU TRỰC TUYẾN · PVP</span>
       <div class="profile-summary">
         <div>
           <h2>Sảnh Đấu Online</h2>
@@ -437,17 +359,15 @@ export async function openPvpLobbyModal({
         </div>
         <div class="elo-badge">
           <b>${profile ? `${profile.elo} ELO` : (session ? '1000 ELO' : 'Chưa đăng nhập')}</b>
-          <span>${esc(profile?.username || session?.user?.email || (isLocalHost ? 'Khách Localhost' : 'Guest'))}</span>
+          <span>${esc(profile?.username || session?.user?.email || 'Khách')}</span>
         </div>
       </div>
 
       ${!session && !adapter?.connected ? `
         <div class="cloud-warn">
-          <p>Đăng nhập Supabase để lưu ELO, lịch sử trận và đồng bộ bộ bài khi đấu PvP.</p>
+          <p>Đăng nhập tài khoản Duelist để đấu PvP trực tuyến, lưu điểm ELO, lịch sử trận và đồng bộ bộ bài.</p>
           <div class="cloud-actions" style="margin-top:8px;">
             <button type="button" class="btn-battle" id="pvp-login">ĐĂNG NHẬP NGAY</button>
-            ${isLocalHost ? `<button type="button" class="btn-cyber" id="pvp-dev-guest">TEST CỤC BỘ (DEV GUEST)</button>` : ''}
-            <button type="button" class="btn-cyber" id="pvp-cfg">⚙ SERVER PVP</button>
           </div>
         </div>
       ` : ''}
@@ -455,7 +375,6 @@ export async function openPvpLobbyModal({
       <div class="cloud-tabs">
         <button type="button" class="${tab === 'private' ? 'active' : ''}" data-pvp-tab="private" ${searching ? 'disabled' : ''}>Đấu Mã Phòng</button>
         <button type="button" class="${tab === 'ranked' ? 'active' : ''}" data-pvp-tab="ranked" ${room ? 'disabled' : ''}>Đấu Ngẫu Nhiên (ELO)</button>
-        <button type="button" id="pvp-cfg-tab">⚙ Server</button>
       </div>
 
       ${tab === 'private' ? (
@@ -521,24 +440,11 @@ export async function openPvpLobbyModal({
       `}
 
       <div class="cloud-status ${statusMsg ? 'error' : ''}" id="pvp-msg">${esc(statusMsg)}</div>
-      <small class="cloud-foot">Server PvP hiện tại: <code>${esc(cfg.pvpServerUrl || 'Chưa thiết lập')}</code></small>
     `;
 
     body.querySelector('.close').onclick = closeLobby;
     root.onclick = e => { if (e.target === root) closeLobby(); };
     body.querySelector('#pvp-login')?.addEventListener('click', () => { closeLobby(); onOpenAuth?.(); });
-    body.querySelector('#pvp-cfg')?.addEventListener('click', () => openCloudSettingsModal({ onSaved: renderLobby }));
-    body.querySelector('#pvp-cfg-tab')?.addEventListener('click', () => openCloudSettingsModal({ onSaved: renderLobby }));
-    body.querySelector('#pvp-dev-guest')?.addEventListener('click', async () => {
-      try {
-        await ensureConnected({ useDevGuest: true });
-        statusMsg = 'Đã kết nối PvP cục bộ (Dev Guest).';
-        renderLobby();
-      } catch (err) {
-        statusMsg = err.message;
-        renderLobby();
-      }
-    });
 
     body.querySelectorAll('[data-pvp-tab]').forEach(b => {
       b.onclick = () => { tab = b.dataset.pvpTab; statusMsg = ''; renderLobby(); };
@@ -546,7 +452,7 @@ export async function openPvpLobbyModal({
 
     body.querySelector('#room-create')?.addEventListener('click', async () => {
       try {
-        const sock = await ensureConnected({ useDevGuest: !session && isLocalHost });
+        const sock = await ensureConnected();
         room = await sock.createRoom(getActiveDeck());
         statusMsg = '';
         renderLobby();
@@ -560,7 +466,7 @@ export async function openPvpLobbyModal({
       e.preventDefault();
       try {
         const code = body.querySelector('#room-code-input').value.trim().toUpperCase();
-        const sock = await ensureConnected({ useDevGuest: !session && isLocalHost });
+        const sock = await ensureConnected();
         room = await sock.joinRoom(code, getActiveDeck());
         statusMsg = '';
         renderLobby();
@@ -612,7 +518,7 @@ export async function openPvpLobbyModal({
 
     body.querySelector('#queue-find')?.addEventListener('click', async () => {
       try {
-        const sock = await ensureConnected({ useDevGuest: !session && isLocalHost });
+        const sock = await ensureConnected();
         await sock.findMatch(getActiveDeck());
         searching = true;
         searchSeconds = 0;

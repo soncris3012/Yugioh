@@ -14,7 +14,7 @@ for(const f of [
   'catalog-data.json','preset-decks.json','style.css','duel.css',
   'card-back.svg','card-back.webp','hero-duelist.webp','avatar-hero.webp','avatar-rival.webp',
   'shared/contracts.js','shared/types.d.ts',
-  'transports/game-transport.js','transports/local-bot-adapter.js','transports/online-socket-adapter.js',
+  'transports/game-transport.js','transports/local-bot-adapter.js','transports/online-socket-adapter.js','transports/supabase-pvp-adapter.js',
   'services/config.js','services/supabase-client.js','ui/pvp-modals.js'
 ]) await copyFile(f,`dist/${f}`);
 await copyFile('46986414.jpg','dist/46986414.jpg');

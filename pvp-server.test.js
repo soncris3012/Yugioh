@@ -4,6 +4,8 @@ import { createPvpServer } from './server/index.js';
 import { computeEloUpdate } from './server/elo.js';
 import { MatchmakingQueue } from './server/matchmaking.js';
 import { OnlineSocketAdapter } from './transports/online-socket-adapter.js';
+import { SupabasePvpAdapter } from './transports/supabase-pvp-adapter.js';
+import { createPvpHandler } from './api/pvp.js';
 import { MATCH_MODES } from './shared/contracts.js';
 
 function waitForLobbyEvent(adapter, type, predicate = () => true, timeoutMs = 4000) {
@@ -197,5 +199,241 @@ test('Auto Matchmaking pairs close ELO immediately and widens bracket over wait 
     q2.destroy();
     q3.destroy();
     await server.close();
+  }
+});
+
+test('Serverless /api/pvp + SupabasePvpAdapter handle health check, Auth guard, Private Room, hidden projection, reconnect, surrender ELO, and Ranked queue', async () => {
+  const secret = 'test-pvp-secret';
+  const profiles = new Map([
+    ['u1', { id: 'u1', username: 'YugiWeb', elo: 1000, wins: 0, losses: 0 }],
+    ['u2', { id: 'u2', username: 'KaibaWeb', elo: 1000, wins: 0, losses: 0 }],
+    ['u3', { id: 'u3', username: 'JoeyWeb', elo: 1040, wins: 0, losses: 0 }]
+  ]);
+  const rooms = new Map();
+  const queue = new Map();
+
+  function clone(v) {
+    return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+  }
+
+  function createMockSupabase(_url, _key, opts) {
+    const token = String(opts?.global?.headers?.Authorization || '').replace(/^Bearer\s+/i, '').trim();
+    const uid = token.replace(/^jwt:/, '');
+    return {
+      async rpc(fn, args) {
+        if (!profiles.has(uid)) return { data: null, error: { message: 'Chưa đăng nhập hoặc JWT hết hạn.' } };
+        if (args.p_secret !== secret) return { data: null, error: { message: 'Không có quyền truy cập PvP server.' } };
+        const prof = profiles.get(uid);
+
+        if (fn === 'ygo_rpc_room_read') {
+          const code = String(args.p_room_code || '').trim().toUpperCase();
+          let room = code ? rooms.get(code) || null : null;
+          if (!code) {
+            room = [...rooms.values()]
+              .filter(r => (r.player1_id === uid || r.player2_id === uid) && (r.status === 'waiting' || r.status === 'active'))
+              .at(-1) || null;
+          }
+          return { data: { callerId: uid, profile: clone(prof), activeDeck: null, room: clone(room) }, error: null };
+        }
+
+        if (fn === 'ygo_rpc_room_write') {
+          const code = String(args.p_room_code || '').trim().toUpperCase();
+          if (args.p_op === 'delete') {
+            const cur = rooms.get(code);
+            if (cur && (cur.player1_id === uid || cur.player2_id === uid)) {
+              cur.status = 'ended';
+            }
+            return { data: { deleted: true, code }, error: null };
+          }
+          if (args.p_op === 'create') {
+            const next = {
+              code,
+              mode: args.p_room.mode,
+              status: args.p_room.status,
+              player1_id: args.p_room.player1_id,
+              player2_id: args.p_room.player2_id || null,
+              players_json: args.p_room.players_json || [],
+              game_json: args.p_room.game_json || null,
+              meta_json: args.p_room.meta_json || null,
+              view1_json: args.p_room.view1_json || null,
+              view2_json: args.p_room.view2_json || null,
+              turn_deadline: args.p_room.turn_deadline || null,
+              result_json: args.p_room.result_json || null,
+              version: 1,
+              created_at: new Date().toISOString()
+            };
+            rooms.set(code, clone(next));
+            return { data: clone(next), error: null };
+          }
+          if (args.p_op === 'update') {
+            const cur = rooms.get(code);
+            if (!cur || cur.version !== args.p_expected_version) {
+              return { data: null, error: { message: 'VERSION_CONFLICT' } };
+            }
+            Object.assign(cur, clone(args.p_room));
+            cur.version += 1;
+            if (args.p_finalize) {
+              const fin = args.p_finalize;
+              const p1 = profiles.get(fin.player1_id);
+              const p2 = profiles.get(fin.player2_id);
+              p1.elo = fin.p1_new_elo;
+              p2.elo = fin.p2_new_elo;
+              if (fin.winner_id === p1.id) { p1.wins += 1; p2.losses += 1; }
+              else if (fin.winner_id === p2.id) { p2.wins += 1; p1.losses += 1; }
+            }
+            return { data: clone(cur), error: null };
+          }
+        }
+
+        if (fn === 'ygo_rpc_queue_sync') {
+          if (args.p_op === 'cancel') {
+            const entry = queue.get(uid);
+            if (entry) entry.active = false;
+            return { data: { cancelled: true }, error: null };
+          }
+          const activeRoom = [...rooms.values()].find(
+            r => (r.player1_id === uid || r.player2_id === uid) && r.mode === MATCH_MODES.RANKED && (r.status === 'waiting' || r.status === 'active')
+          );
+          if (activeRoom) {
+            const entry = queue.get(uid);
+            if (entry) entry.active = false;
+            return { data: { matched: true, room: clone(activeRoom) }, error: null };
+          }
+          const self = {
+            user_id: uid,
+            username: prof.username,
+            elo: prof.elo,
+            wins: prof.wins,
+            losses: prof.losses,
+            deck_json: clone(args.p_deck || {}),
+            joined_at: new Date().toISOString(),
+            active: true
+          };
+          queue.set(uid, self);
+          const opp = [...queue.values()].find(q => q.active && q.user_id !== uid && Math.abs(q.elo - self.elo) <= 100);
+          if (opp) {
+            self.active = false;
+            opp.active = false;
+            return { data: { matched: true, pair: { player1: clone(self), player2: clone(opp) } }, error: null };
+          }
+          const qSize = [...queue.values()].filter(q => q.active).length;
+          return { data: { matched: false, waitSec: 0, queueSize: qSize }, error: null };
+        }
+        return { data: null, error: { message: `Unknown RPC ${fn}` } };
+      }
+    };
+  }
+
+  const handler = createPvpHandler({
+    createSupabase: createMockSupabase,
+    envOverride: () => ({ supabaseUrl: 'https://mock.supabase.co', supabaseKey: 'pk', serverSecret: secret })
+  });
+
+  async function mockFetch(_url, init = {}) {
+    let bodyRaw = '';
+    const req = {
+      method: init.method || 'GET',
+      headers: Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), v])),
+      body: init.body ? JSON.parse(init.body) : undefined,
+      async *[Symbol.asyncIterator]() { if (bodyRaw) yield Buffer.from(bodyRaw); }
+    };
+    const resState = { statusCode: 200, body: '', headers: {} };
+    const res = {
+      set statusCode(v) { resState.statusCode = v; },
+      get statusCode() { return resState.statusCode; },
+      setHeader(k, v) { resState.headers[k] = v; },
+      end(chunk = '') { resState.body += String(chunk); }
+    };
+    await handler(req, res);
+    return {
+      ok: resState.statusCode >= 200 && resState.statusCode < 300,
+      status: resState.statusCode,
+      async json() { return JSON.parse(resState.body); }
+    };
+  }
+
+  // 1. GET health check + 401 auth guard
+  const healthRes = await mockFetch('/api/pvp', { method: 'GET' });
+  const healthJson = await healthRes.json();
+  assert.equal(healthJson.ok, true);
+  assert.equal(healthJson.pvpSecretConfigured, true);
+
+  const unauthRes = await mockFetch('/api/pvp', { method: 'POST', body: JSON.stringify({ op: 'create_room' }) });
+  assert.equal(unauthRes.status, 401);
+
+  const noSupabase = async () => null;
+  const p1 = new SupabasePvpAdapter({ token: 'jwt:u1', profile: profiles.get('u1'), fetchImpl: mockFetch, supabaseLoader: noSupabase });
+  const p2 = new SupabasePvpAdapter({ token: 'jwt:u2', profile: profiles.get('u2'), fetchImpl: mockFetch, supabaseLoader: noSupabase });
+  const p3 = new SupabasePvpAdapter({ token: 'jwt:u3', profile: profiles.get('u3'), fetchImpl: mockFetch, supabaseLoader: noSupabase });
+  let p1Reconn = null;
+
+  try {
+    // 2. Private Room + Ready + Start + Hidden Card Projection + Action + Reconnect + Surrender ELO
+    await Promise.all([p1.connect(), p2.connect()]);
+    const created = await p1.createRoom();
+    assert.match(created.roomId, /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+    await assert.rejects(() => p1.joinRoom(created.roomId), /chính mình/);
+
+    const joined = await p2.joinRoom(created.roomId);
+    assert.equal(joined.players.length, 2);
+
+    await p1.setReady(true);
+    await p2.setReady(true);
+    const startedP1 = await p1.startMatch(created.roomId);
+    assert.equal(startedP1.state.players[1].hand.every(c => c.hidden === true && c.id === undefined), true);
+
+    const p2StartWait = waitForLobbyEvent(p2, 'match_started', () => true, 3000);
+    // Reconnect immediately pulls latest active state if poll hadn't fired yet
+    const p2Started = await p2StartWait;
+    assert.equal(p2Started.state.players[1].hand.every(c => c.hidden === true && c.id === undefined), true);
+
+    const firstAdapter = p1.getState().active === 0 ? p1 : p2;
+    const secondAdapter = firstAdapter === p1 ? p2 : p1;
+    const roomObj = rooms.get(created.roomId);
+    const catalog = Object.fromEntries((await import('node:fs/promises').then(m => m.readFile('./catalog-data.json', 'utf8').then(JSON.parse))).map(c => [c.id, c]));
+    const monster = firstAdapter.getState().players[0].hand.find(u => catalog[u.id]?.type?.includes('Monster') && (catalog[u.id].level || 4) <= 4);
+    assert.ok(monster, 'Expected <=4 monster in opening hand');
+
+    const oppUpdate = waitForTransportEvent(secondAdapter, evt => evt.state?.players?.[1]?.field?.some(f => f?.position === 'set'), 3500);
+    const sumRes = await firstAdapter.dispatch({ type: 'summon', uid: monster.uid, set: true });
+    assert.equal(sumRes.ok, true);
+    assert.equal(firstAdapter.getState().players[0].field[0].id, monster.id);
+
+    const oppEvt = await oppUpdate;
+    const setUnit = oppEvt.state.players[1].field.find(Boolean);
+    assert.equal(setUnit.hidden, true);
+    assert.equal(setUnit.id, undefined);
+
+    // Reconnect check for p1
+    p1Reconn = new SupabasePvpAdapter({ token: 'jwt:u1', profile: profiles.get('u1'), fetchImpl: mockFetch, supabaseLoader: noSupabase });
+    const rec = await p1Reconn.reconnectRoom(created.roomId);
+    assert.equal(rec.roomId, created.roomId);
+    assert.ok(rec.state.players[0].lp === 8000);
+
+    // Surrender triggers ELO update
+    const endRes = waitForLobbyEvent(p1Reconn, 'match_ended', () => true, 3000);
+    await p1Reconn.dispatch({ type: 'surrender' });
+    const ended = await endRes;
+    assert.equal(ended.winnerIndex, 1);
+    assert.equal(ended.eloDelta, -16);
+    assert.equal(profiles.get('u1').elo, 984);
+    assert.equal(profiles.get('u2').elo, 1016);
+    assert.equal(profiles.get('u2').wins, 1);
+    assert.equal(profiles.get('u1').losses, 1);
+
+    // 3. Ranked queue matching & cancel
+    await p1Reconn.findMatch();
+    const cancelRes = await p1Reconn.cancelMatch();
+    assert.equal(cancelRes.cancelled, true);
+
+    await p2.findMatch();
+    const matchRes = await p3.findMatch();
+    assert.equal(matchRes.matched, true);
+    assert.equal(matchRes.room.mode, MATCH_MODES.RANKED);
+  } finally {
+    p1.destroy();
+    p1Reconn?.destroy();
+    p2.destroy();
+    p3.destroy();
   }
 });

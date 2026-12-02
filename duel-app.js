@@ -2,6 +2,7 @@ import { STARTER, SPELLS, validateDeck, cardRarity, isMainMonster, isSpellOrTrap
 import { MATCH_MODES } from './shared/contracts.js';
 import { LocalBotAdapter } from './transports/local-bot-adapter.js';
 import { OnlineSocketAdapter } from './transports/online-socket-adapter.js';
+import { SupabasePvpAdapter } from './transports/supabase-pvp-adapter.js';
 import { getCloudConfig, loadRuntimeDefaults } from './services/config.js';
 import { fetchMyProfile, getCurrentSession, listMyCloudDecks, subscribeAuthChanges } from './services/supabase-client.js';
 import { openAuthModal, openPvpLobbyModal } from './ui/pvp-modals.js';
@@ -1954,19 +1955,26 @@ async function attemptPvpReconnect() {
   let savedPvp = null;
   try { savedPvp = JSON.parse(sessionStorage.getItem(PVP_SESSION_KEY)); } catch {}
   if (!savedPvp?.roomId) return false;
+  await loadRuntimeDefaults();
   const cfg = getCloudConfig();
-  if (!cfg.pvpServerUrl) return false;
-  const devId = sessionStorage.getItem('yugioh-dev-guest-id');
-  const token = authSession?.access_token || (devId ? `dev:${devId}:Duelist` : '');
+  const token = authSession?.access_token || '';
   if (!token) return false;
   try {
-    const adapter = new OnlineSocketAdapter({
-      serverUrl: cfg.pvpServerUrl,
-      token,
-      profile: authProfile || { username: 'Duelist', elo: 1000 },
-      deck: getActiveDeckForPvp(),
-      mode: savedPvp.mode || MATCH_MODES.PRIVATE
-    });
+    const adapter = cfg.pvpServerUrl
+      ? new OnlineSocketAdapter({
+          serverUrl: cfg.pvpServerUrl,
+          token,
+          profile: authProfile || { username: 'Duelist', elo: 1000 },
+          deck: getActiveDeckForPvp(),
+          mode: savedPvp.mode || MATCH_MODES.PRIVATE
+        })
+      : new SupabasePvpAdapter({
+          apiUrl: '/api/pvp',
+          token,
+          profile: authProfile || { username: 'Duelist', elo: 1000 },
+          deck: getActiveDeckForPvp(),
+          mode: savedPvp.mode || MATCH_MODES.PRIVATE
+        });
     await adapter.connect();
     const res = await adapter.reconnectRoom(savedPvp.roomId);
     if (res?.state) {

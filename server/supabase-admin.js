@@ -68,7 +68,7 @@ export function createSupabaseBackend({
     const uid = userData.user.id;
 
     let { data: profile } = await admin
-      .from('profiles')
+      .from('ygo_profiles')
       .select('id, username, avatar_url, elo, wins, losses')
       .eq('id', uid)
       .maybeSingle();
@@ -80,7 +80,7 @@ export function createSupabaseBackend({
         || `Duelist_${uid.slice(0, 5)}`
       ).trim().slice(0, 24);
       const { data: inserted } = await admin
-        .from('profiles')
+        .from('ygo_profiles')
         .upsert({ id: uid, username: fallbackName }, { onConflict: 'id' })
         .select('id, username, avatar_url, elo, wins, losses')
         .maybeSingle();
@@ -92,7 +92,7 @@ export function createSupabaseBackend({
       deck = sanitizeDeck(handshakePayload.deck);
     } else {
       const { data: cloudDeck } = await admin
-        .from('decks')
+        .from('ygo_decks')
         .select('deck_name, cards_json, is_active')
         .eq('user_id', uid)
         .order('is_active', { ascending: false })
@@ -146,7 +146,7 @@ export function createSupabaseBackend({
 
     const winnerId = winnerIdx === 0 ? player1.userId : (winnerIdx === 1 ? player2.userId : null);
     await Promise.all([
-      admin.from('matches').insert({
+      admin.from('ygo_matches').insert({
         room_code: roomCode,
         player1_id: player1.userId,
         player2_id: player2.userId,
@@ -156,12 +156,12 @@ export function createSupabaseBackend({
         player2_elo_delta: eloUpdate.p2Delta,
         turn_count: turnCount
       }),
-      admin.from('profiles').update({
+      admin.from('ygo_profiles').update({
         elo: eloUpdate.p1New,
         wins: (player1.wins ?? 0) + (winnerIdx === 0 ? 1 : 0),
         losses: (player1.losses ?? 0) + (winnerIdx === 1 ? 1 : 0)
       }).eq('id', player1.userId),
-      admin.from('profiles').update({
+      admin.from('ygo_profiles').update({
         elo: eloUpdate.p2New,
         wins: (player2.wins ?? 0) + (winnerIdx === 1 ? 1 : 0),
         losses: (player2.losses ?? 0) + (winnerIdx === 0 ? 1 : 0)

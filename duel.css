@@ -2695,3 +2695,220 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-
   28% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
   100% { transform: translate(-50%, -78%) scale(1.25); opacity: 0; }
 }
+
+/* Home Profile Button & PvP CTA Strip */
+.dash-profile-btn {
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.dash-profile-btn:hover {
+  border-color: #7ee3ff;
+  box-shadow: 0 0 18px rgba(92, 200, 255, .36);
+  transform: translateY(-1px);
+}
+.pvp-cta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+  width: 100%;
+  max-width: 460px;
+}
+.btn-pvp-primary, .btn-pvp-account {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font: 800 12px/1.1 'Barlow Condensed', sans-serif;
+  letter-spacing: .06em;
+  cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+.btn-pvp-primary svg { width: 16px; height: 16px; }
+.btn-pvp-primary {
+  background: linear-gradient(135deg, #2773d6, #0d3a80);
+  color: #fff6c9;
+  border: 1.5px solid #ffd56b;
+  box-shadow: 0 6px 20px rgba(24, 120, 240, .35);
+}
+.btn-pvp-account {
+  background: rgba(8, 25, 52, .9);
+  color: #bfe8ff;
+  border: 1px solid rgba(92, 185, 255, .55);
+}
+.btn-pvp-primary:hover, .btn-pvp-account:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(74, 210, 255, .4);
+}
+
+/* Cloud Auth & PvP Lobby Modals */
+.cloud-modal {
+  max-width: 680px;
+  width: min(94vw, 680px);
+  max-height: 90vh;
+  overflow: auto;
+}
+.cloud-sub { color: #b8d2ee; font-size: 13px; margin: 4px 0 14px; line-height: 1.45; }
+.cloud-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.cloud-tabs button {
+  padding: 7px 14px;
+  border-radius: 6px;
+  background: #0a2042;
+  color: #b7d7f7;
+  border: 1px solid #355f91;
+  font: 700 12px 'Barlow Condensed', sans-serif;
+  letter-spacing: .04em;
+  cursor: pointer;
+}
+.cloud-tabs button.active {
+  background: linear-gradient(135deg, #1d5cab, #0f3670);
+  color: #ffe89a;
+  border-color: #7ee3ff;
+}
+.cloud-warn {
+  background: rgba(255, 168, 52, .12);
+  border: 1px solid rgba(255, 190, 92, .45);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #ffe3ab;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.cloud-form { display: grid; gap: 12px; }
+.cloud-form label { display: grid; gap: 5px; font-size: 12px; color: #bfe0ff; font-weight: 600; }
+.cloud-form input, .inline-rename input, .pvp-card input {
+  width: 100%;
+  box-sizing: border-box;
+  background: #061327;
+  color: #fff;
+  border: 1px solid #3e6b9e;
+  border-radius: 6px;
+  padding: 9px 11px;
+  font-size: 13px;
+}
+.cloud-status { min-height: 18px; font-size: 12px; color: #7bf5cf; margin-top: 8px; }
+.cloud-status.error { color: #ff9f8e; }
+.cloud-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.cloud-foot { display: block; margin-top: 12px; color: #83a7cd; font-size: 11px; }
+.profile-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: rgba(8, 26, 54, .75);
+  border: 1px solid rgba(92, 185, 255, .35);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-top: 6px;
+}
+.profile-summary h2 { margin: 0; font-size: 20px; }
+.profile-summary small { color: #9fc4ea; font-size: 12px; }
+.elo-badge { text-align: right; }
+.elo-badge b { display: block; color: #ffd970; font: 800 18px 'Barlow Condensed', sans-serif; }
+.elo-badge span { color: #98d8ff; font-size: 12px; }
+.inline-rename { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
+.inline-rename input { flex: 1; }
+.cloud-list { display: grid; gap: 8px; max-height: 260px; overflow: auto; padding-right: 2px; }
+.cloud-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: #0b2040;
+  border: 1px solid #2b4f7c;
+}
+.cloud-row.active { border-color: #6ce3ff; background: #102b54; }
+.cloud-row small { display: block; color: #94b8dc; font-size: 11px; }
+.cloud-row-btns { display: flex; gap: 6px; align-items: center; }
+.cloud-empty { color: #8cb0d4; font-size: 13px; text-align: center; padding: 14px; }
+.tag-ok { color: #67f5c4; font-weight: 700; font-size: 12px; }
+.tag-lose, .pvp-elo-result.down { color: #ff8f85; font-weight: 700; }
+.elo-num, .pvp-elo-result.up { color: #ffd970; font-weight: 800; }
+.pvp-elo-result { margin: 8px 0; font-size: 15px; }
+
+.pvp-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.pvp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 8px;
+  background: #0b2040;
+  border: 1px solid #2d5688;
+}
+.pvp-card h3 { margin: 0; font-size: 16px; color: #ffe79e; }
+.pvp-card p { margin: 0; font-size: 12px; color: #a7c7e8; line-height: 1.4; flex: 1; }
+.room-box {
+  padding: 14px;
+  border-radius: 8px;
+  background: #0a1f3e;
+  border: 1px solid #356092;
+}
+.room-code-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(92, 185, 255, .2);
+  margin-bottom: 12px;
+}
+.room-code-bar small { display: block; color: #8ab7e2; font-size: 10px; letter-spacing: .1em; }
+.room-code { font: 900 28px/1 'Barlow Condensed', sans-serif; color: #ffe588; letter-spacing: .2em; }
+.room-seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.seat-card {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #07162e;
+  border: 1px solid #2b4f7c;
+}
+.seat-card.ready { border-color: #63f5be; box-shadow: inset 0 0 12px rgba(99, 245, 190, .14); }
+.seat-card.empty { border-style: dashed; opacity: .75; }
+.seat-card small { color: #8fb6de; font-size: 11px; }
+.seat-card span { color: #b7d7f4; font-size: 12px; }
+.queue-status { text-align: center; padding: 12px; display: grid; gap: 8px; justify-items: center; }
+.queue-timer { font: 900 38px/1 'Barlow Condensed', sans-serif; color: #67f5ff; }
+
+.pvp-timer-pill {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(12, 42, 82, .9);
+  border: 1px solid #5fd5ff;
+  color: #b7f5ff;
+  font: 800 10px/1.2 'Barlow Condensed', sans-serif;
+  font-style: normal;
+}
+.pvp-timer-pill.low {
+  border-color: #ff6961;
+  color: #ffd1cd;
+  background: rgba(110, 20, 26, .92);
+}
+.pvp-disconnect-banner {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: rgba(125, 38, 12, .94);
+  color: #ffe3c4;
+  border: 1px solid #ffaa5e;
+  padding: 7px 14px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .55);
+}

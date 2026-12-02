@@ -1,10 +1,54 @@
 import {mkdir,copyFile,writeFile,access,readFile,readdir} from 'node:fs/promises';
+import {build as esbuild} from 'esbuild';
 import {MONSTERS,SPELLS} from './duel-core.js';
+
 await mkdir('dist/cards',{recursive:true});
 await mkdir('dist/shared',{recursive:true});
 await mkdir('dist/transports',{recursive:true});
-for(const f of ['index.html','src.js','engine.js','duel-core.js','duel-app.js','deck.js','catalog.js','catalog-data.json','preset-decks.json','style.css','duel.css','card-back.svg','card-back.webp','hero-duelist.webp','avatar-hero.webp','avatar-rival.webp','shared/contracts.js','shared/types.d.ts','transports/game-transport.js','transports/local-bot-adapter.js'])await copyFile(f,`dist/${f}`);
+await mkdir('dist/services',{recursive:true});
+await mkdir('dist/ui',{recursive:true});
+await mkdir('dist/vendor',{recursive:true});
+
+for(const f of [
+  'index.html','src.js','engine.js','duel-core.js','duel-app.js','deck.js','catalog.js',
+  'catalog-data.json','preset-decks.json','style.css','duel.css',
+  'card-back.svg','card-back.webp','hero-duelist.webp','avatar-hero.webp','avatar-rival.webp',
+  'shared/contracts.js','shared/types.d.ts',
+  'transports/game-transport.js','transports/local-bot-adapter.js','transports/online-socket-adapter.js',
+  'services/config.js','services/supabase-client.js','ui/pvp-modals.js'
+]) await copyFile(f,`dist/${f}`);
 await copyFile('46986414.jpg','dist/46986414.jpg');
+
+// Bundle pinned browser ESM dependencies locally so production never relies on unpinned CDNs
+await Promise.all([
+  esbuild({
+    entryPoints:['@supabase/supabase-js'],
+    outfile:'dist/vendor/supabase-js.js',
+    bundle:true,
+    format:'esm',
+    platform:'browser',
+    minify:true
+  }),
+  esbuild({
+    entryPoints:['socket.io-client'],
+    outfile:'dist/vendor/socket.io-client.js',
+    bundle:true,
+    format:'esm',
+    platform:'browser',
+    minify:true
+  })
+]);
+
+// Optional build-time public runtime config (only public keys/URLs; never secret/service_role keys)
+let runtimeConfig={};
+try{runtimeConfig=JSON.parse(await readFile('runtime-config.json','utf8'));}catch{}
+const mergedConfig={
+  supabaseUrl:process.env.SUPABASE_URL||runtimeConfig.supabaseUrl||'',
+  supabaseKey:process.env.SUPABASE_PUBLISHABLE_KEY||process.env.SUPABASE_ANON_KEY||runtimeConfig.supabaseKey||'',
+  pvpServerUrl:process.env.PVP_SERVER_URL||runtimeConfig.pvpServerUrl||''
+};
+await writeFile('dist/runtime-config.json',JSON.stringify(mergedConfig));
+
 const ids=[...new Set([...MONSTERS,...Object.keys(SPELLS).map(Number)])];
 async function get(url){for(let i=0;i<3;i++){try{const r=await fetch(url,{signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error(`${r.status} ${url}`);return r}catch(e){if(String(e).startsWith('Error: 404 ')||i===2)throw e;await new Promise(resolve=>setTimeout(resolve,1500))}}}
 let data;try{await access('cards-data.json');data=JSON.parse(await readFile('cards-data.json','utf8'))}catch{data=(await (await get(`https://db.ygoprodeck.com/api/v7/cardinfo.php?id=${ids.join(',')}`)).json()).data}

@@ -1,10 +1,16 @@
 import { STARTER, SPELLS, validateDeck, cardRarity, isMainMonster, isSpellOrTrap, resolveSpellEffect } from './duel-core.js';
+import { MATCH_MODES } from './shared/contracts.js';
 import { LocalBotAdapter } from './transports/local-bot-adapter.js';
+import { OnlineSocketAdapter } from './transports/online-socket-adapter.js';
+import { getCloudConfig, loadRuntimeDefaults } from './services/config.js';
+import { fetchMyProfile, getCurrentSession, listMyCloudDecks, subscribeAuthChanges } from './services/supabase-client.js';
+import { openAuthModal, openPvpLobbyModal } from './ui/pvp-modals.js';
 import { openDeckEditor } from './deck.js';
 import { openCatalog } from './catalog.js';
 
 const app = document.querySelector('#app');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PVP_SESSION_KEY = 'yugioh-pvp-session-v1';
 
 let cards = {};
 let presets = [];
@@ -23,6 +29,12 @@ let viewMode = localStorage.getItem('yugioh-view-v1') === 'wcs' ? 'wcs' : 'h5';
 let matchScore = { player: 0, cpu: 0 };
 let scoredCurrentGame = false;
 let fx = null;
+let authSession = null;
+let authProfile = null;
+let activeRoomId = null;
+let pvpTurnTimer = null;
+let oppDisconnectInfo = null;
+let matchEndedMeta = null;
 
 const holoCache = new Map();
 const holoLoading = new Set();
@@ -261,7 +273,51 @@ function setViewMode(mode) {
   localStorage.setItem('yugioh-view-v1', viewMode);
 }
 
-function cleanupTransport() {
+function getActiveDeckForPvp() {
+  const saved = getSavedDeckInfo();
+  if (saved?.valid) {
+    return { name: saved.name, main: saved.main, extra: saved.extra, side: saved.side };
+  }
+  return { name: 'Classic Starter', main: [...STARTER], extra: [], side: [] };
+}
+
+function syncCloudDeckToLocal(cloudRow) {
+  if (!cloudRow?.cards_json?.main) return;
+  localStorage.setItem('yugioh-deck-v1', JSON.stringify({
+    cloudId: cloudRow.id,
+    name: cloudRow.deck_name,
+    main: cloudRow.cards_json.main || [],
+    extra: cloudRow.cards_json.extra || [],
+    side: cloudRow.cards_json.side || []
+  }));
+  deckChoice = 'saved';
+}
+
+async function refreshAuthState() {
+  try {
+    authSession = await getCurrentSession();
+    if (authSession?.user) {
+      authProfile = await fetchMyProfile(authSession.user).catch(() => null);
+      const cloudDecks = await listMyCloudDecks(authSession.user.id).catch(() => []);
+      const activeDeck = cloudDecks.find(d => d.is_active) || cloudDecks[0];
+      if (activeDeck && !getSavedDeckInfo()?.cloudId) {
+        syncCloudDeckToLocal(activeDeck);
+      }
+    } else {
+      authProfile = null;
+    }
+  } catch {
+    authSession = null;
+    authProfile = null;
+  }
+  if (screen === 'home') home();
+}
+
+function cleanupTransport({ leaveActivePvp = false } = {}) {
+  if (leaveActivePvp && transport && transport.mode !== MATCH_MODES.BOT) {
+    try { transport.leaveRoom?.(); } catch {}
+    sessionStorage.removeItem(PVP_SESSION_KEY);
+  }
   if (unbindTransport) {
     unbindTransport();
     unbindTransport = null;
@@ -270,11 +326,40 @@ function cleanupTransport() {
     transport.destroy();
     transport = null;
   }
+  activeRoomId = null;
+  pvpTurnTimer = null;
+  oppDisconnectInfo = null;
+  matchEndedMeta = null;
+}
+
+function openAccountFlow() {
+  openAuthModal({
+    session: authSession,
+    profile: authProfile,
+    onAuthUpdated: refreshAuthState,
+    onOpenDeckEditor: openDeckEditor,
+    onSyncDeckToLocal: syncCloudDeckToLocal
+  });
+}
+
+function openPvpFlow() {
+  openPvpLobbyModal({
+    session: authSession,
+    profile: authProfile,
+    getActiveDeck: getActiveDeckForPvp,
+    onStartPvpDuel: startOnlineMatch,
+    onStartBotMatch: () => {
+      const opp = pickRandomPreset();
+      const mine = getActiveDeckForPvp();
+      start(mine.main, mine.extra, mine.name, null, opp);
+    },
+    onOpenAuth: openAccountFlow
+  });
 }
 
 function home() {
   screen = 'home';
-  cleanupTransport();
+  cleanupTransport({ leaveActivePvp: true });
   clearTimeout(fxTimer);
   fx = null;
   const saved = getSavedDeckInfo();
@@ -282,6 +367,8 @@ function home() {
   const activeDeckLabel = deckChoice === 'saved' && saved?.valid
     ? `${saved.name} (${saved.main.length})`
     : (deckChoice === 'ygomaster' && presets.length ? `YgoMaster Ngẫu nhiên (${presets.length} bộ)` : 'Khởi đầu (40)');
+  const userTag = authProfile ? `${authProfile.elo ?? 1000} ELO · ${authProfile.wins ?? 0}W-${authProfile.losses ?? 0}L` : 'DUELIST · CHẾ ĐỘ KHÁCH';
+  const userTitle = authProfile ? authProfile.username : 'YU-GI-OH! ARENA';
 
   app.innerHTML = `
     <div class="cosmic-bg dash-bg">
@@ -290,14 +377,14 @@ function home() {
       <div class="magic-ring"></div>
 
       <header class="dash-top">
-        <div class="dash-profile">
+        <button class="dash-profile dash-profile-btn" data-auth title="Hồ sơ Duelist &amp; Đăng nhập">
           <div class="dash-avatar">${avatarHero}</div>
           <div class="dash-user">
-            <div class="dash-user-tag">DUELIST</div>
-            <b>YU-GI-OH! ARENA</b>
+            <div class="dash-user-tag">${esc(userTag)}</div>
+            <b>${esc(userTitle)}</b>
             <small>${esc(activeDeckLabel)} · ${matchScore.player}W - ${matchScore.cpu}L</small>
           </div>
-        </div>
+        </button>
 
         <div class="dash-top-right">
           <div class="dash-stat-pills">
@@ -305,6 +392,7 @@ function home() {
             <span class="stat-pill cyan"><b>${Object.keys(cards).length.toLocaleString('vi-VN')}</b> Lá bài</span>
           </div>
           <nav class="dash-circle-nav">
+            <button class="circle-btn" data-pvp title="Đấu PvP Online" aria-label="Đấu PvP Online">${icons.sword}<small>PvP</small></button>
             <button class="circle-btn" data-catalog title="Kho lá bài" aria-label="Kho lá bài">${icons.catalog}<small>Thư viện</small></button>
             <button class="circle-btn" data-deck title="Deck Studio" aria-label="Deck Studio">${icons.deck}<small>Bộ bài</small></button>
             <button class="circle-btn" data-guide title="Quy chuẩn luật" aria-label="Quy chuẩn luật">${icons.help}<small>Luật</small></button>
@@ -387,6 +475,10 @@ function home() {
               </div>
             </button>
           </div>
+          <div class="pvp-cta-strip">
+            <button class="btn-pvp-primary" data-pvp>${icons.sword}<span>ĐẤU PVP ONLINE · PHÒNG MÃ / XẾP HẠNG</span></button>
+            <button class="btn-pvp-account" data-auth>${authProfile ? `★ ${esc(authProfile.username)} (${authProfile.elo ?? 1000})` : 'ĐĂNG NHẬP / TÀI KHOẢN'}</button>
+          </div>
           ${notice ? `<p class="home-notice">${esc(notice)}</p>` : ''}
         </section>
       </main>
@@ -450,7 +542,27 @@ function launchSelectedMatch() {
   start(STARTER, [], 'Classic Starter');
 }
 
-function handleTransportEvent({ state, prevSnapshot, action, source, error }) {
+function handleTransportEvent({ state, prevSnapshot, action, source, error, timer, disconnectBanner, matchEnded }) {
+  if (timer) {
+    pvpTurnTimer = timer;
+    document.querySelectorAll('[data-pvp-timer]').forEach(el => {
+      el.textContent = `⏱ ${Math.max(0, timer.remainingSec ?? 0)}s`;
+      el.classList.toggle('low', (timer.remainingSec ?? 99) <= 10);
+    });
+    return;
+  }
+  if (disconnectBanner) {
+    oppDisconnectInfo = disconnectBanner.reconnected ? null : disconnectBanner;
+    if (screen === 'duel') render();
+    return;
+  }
+  if (matchEnded) {
+    matchEndedMeta = matchEnded;
+    sessionStorage.removeItem(PVP_SESSION_KEY);
+    if (authSession?.user) refreshAuthState();
+    if (screen === 'duel') render();
+    return;
+  }
   if (state) game = state;
   if (error) {
     notice = error;
@@ -469,6 +581,26 @@ function handleTransportEvent({ state, prevSnapshot, action, source, error }) {
   if (screen === 'duel') render();
 }
 
+function startOnlineMatch({ adapter, state, roomId, mode }) {
+  cleanupTransport();
+  clearTimeout(fxTimer);
+  selection = null;
+  tributes = [];
+  logOpen = false;
+  notice = '';
+  fx = null;
+  scoredCurrentGame = false;
+  activeRoomId = roomId;
+  matchEndedMeta = null;
+  oppDisconnectInfo = null;
+  screen = 'duel';
+  transport = adapter;
+  unbindTransport = transport.subscribe(handleTransportEvent);
+  game = state;
+  sessionStorage.setItem(PVP_SESSION_KEY, JSON.stringify({ roomId, mode }));
+  render();
+}
+
 function start(deck = STARTER, extraDeck = [], deckName = 'Classic Starter', customTransport = null, opponentPreset = null) {
   cleanupTransport();
   clearTimeout(fxTimer);
@@ -485,6 +617,7 @@ function start(deck = STARTER, extraDeck = [], deckName = 'Classic Starter', cus
     deck,
     extraDeck,
     deckName,
+    playerName: authProfile?.username || 'Bạn',
     opponentDeck: opponentPreset?.main || STARTER,
     opponentExtraDeck: opponentPreset?.extra || [],
     opponentName: opponentPreset ? opponentPreset.name.replace(/\s*\(.*?\)\s*/g, '') : 'Shadow Duelist',
@@ -495,6 +628,8 @@ function start(deck = STARTER, extraDeck = [], deckName = 'Classic Starter', cus
 
 function bindCommon() {
   app.querySelectorAll('[data-home]').forEach(el => el.onclick = e => { e.preventDefault(); notice = ''; home(); });
+  app.querySelectorAll('[data-auth]').forEach(el => el.onclick = openAccountFlow);
+  app.querySelectorAll('[data-pvp]').forEach(el => el.onclick = openPvpFlow);
   app.querySelectorAll('[data-catalog]').forEach(el => el.onclick = openCatalog);
   app.querySelectorAll('[data-deck]').forEach(el => el.onclick = openDeckEditor);
   app.querySelectorAll('[data-guide]').forEach(el => el.onclick = guide);
@@ -1227,8 +1362,18 @@ function fxOverlayHTML() {
 
 function sharedOverlays() {
   const s = game;
+  const isPvp = Boolean(transport && transport.mode !== MATCH_MODES.BOT);
+  const delta = matchEndedMeta?.eloDelta;
+  const eloLine = matchEndedMeta && Number.isFinite(delta)
+    ? `<div class="pvp-elo-result ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? `+${delta}` : delta} ELO · Hiện tại: ${matchEndedMeta.newElo} ELO</div>`
+    : '';
   return `
     ${fxOverlayHTML()}
+    ${oppDisconnectInfo && s.winner === null ? `
+      <div class="pvp-disconnect-banner" role="status">
+        Đối thủ tạm mất kết nối · Server đang giữ phòng chờ tối đa ${oppDisconnectInfo.remainingSec || 75}s…
+      </div>
+    ` : ''}
     ${logOpen ? `
       <aside class="log-drawer">
         <div class="log-head">
@@ -1244,11 +1389,14 @@ function sharedOverlays() {
     ${s.winner !== null ? `
       <div class="modal">
         <section class="result ${s.winner === 0 ? 'win' : s.winner === 1 ? 'lose' : 'draw'}" role="dialog" aria-modal="true">
-          <small>DUEL RESULT · ${matchScore.player} - ${matchScore.cpu}</small>
+          <small>${isPvp ? `PVP ONLINE${activeRoomId ? ` · PHÒNG ${esc(activeRoomId)}` : ''}` : `DUEL RESULT · ${matchScore.player} - ${matchScore.cpu}`}</small>
           <h1>${s.winner === 'draw' ? 'HÒA' : s.winner === 0 ? 'CHIẾN THẮNG' : 'THẤT BẠI'}</h1>
+          ${eloLine}
           <p>${s.log.at(-1) ? esc(s.log.at(-1)) : ''}</p>
           <div class="result-actions">
-            <button class="btn-battle" data-rematch>ĐẤU LẠI</button>
+            ${isPvp
+              ? `<button class="btn-battle" data-pvp-return>SẢNH PVP</button>`
+              : `<button class="btn-battle" data-rematch>ĐẤU LẠI</button>`}
             <button class="btn-cyber" data-home>TRANG CHỦ</button>
           </div>
         </section>
@@ -1327,7 +1475,7 @@ function renderH5() {
             <div class="center-core">
               ${canDirectBanner
                 ? `<button class="direct-pill" data-direct>${icons.sword}<span>ĐÁNH THẲNG<br>-${attackerAtk} LP</span></button>`
-                : `<span class="core-turn ${s.active === 0 ? 'mine' : 'foe'}">LƯỢT ${s.turn}</span><b>${s.active === 0 ? 'BẠN' : esc(oppLabel)}</b>`}
+                : `<span class="core-turn ${s.active === 0 ? 'mine' : 'foe'}">LƯỢT ${s.turn}</span><b>${s.active === 0 ? 'BẠN' : esc(oppLabel)}</b>${transport?.mode !== MATCH_MODES.BOT && pvpTurnTimer ? `<em class="pvp-timer-pill ${(pvpTurnTimer.remainingSec ?? 99) <= 10 ? 'low' : ''}" data-pvp-timer>⏱ ${Math.max(0, pvpTurnTimer.remainingSec ?? 0)}s</em>` : ''}`}
             </div>
             <div class="zone emz" aria-label="Extra Monster Zone 2"><span class="zone-corner tl"></span><span class="zone-corner tr"></span><span class="zone-corner bl"></span><span class="zone-corner br"></span><span class="zone-tag">EMZ 2</span></div>
             <div class="emz-spacer"></div>
@@ -1488,6 +1636,7 @@ function renderWCS() {
                 centerCell = `
                   <div class="wcs-vs-core">
                     <span>VS</span>
+                    ${transport?.mode !== MATCH_MODES.BOT && pvpTurnTimer ? `<em class="pvp-timer-pill ${(pvpTurnTimer.remainingSec ?? 99) <= 10 ? 'low' : ''}" data-pvp-timer>⏱ ${Math.max(0, pvpTurnTimer.remainingSec ?? 0)}s</em>` : ''}
                     ${canDirectBanner ? `<button class="direct-pill" data-direct>${icons.sword}<span>-${attackerAtk}</span></button>` : ''}
                   </div>
                 `;
@@ -1629,6 +1778,10 @@ function bindDuelEvents() {
   });
 
   app.querySelector('[data-rematch]')?.addEventListener('click', launchSelectedMatch);
+  app.querySelector('[data-pvp-return]')?.addEventListener('click', () => {
+    home();
+    openPvpFlow();
+  });
 
   app.querySelectorAll('[data-hand]').forEach(b => {
     b.onclick = () => {
@@ -1751,20 +1904,60 @@ function execute(action) {
 window.addEventListener('yugioh-deck-updated', () => {
   if (screen === 'home') home();
 });
+window.addEventListener('yugioh-cloud-config-updated', async () => {
+  await subscribeAuthChanges(() => refreshAuthState());
+  await refreshAuthState();
+});
+
+async function attemptPvpReconnect() {
+  let savedPvp = null;
+  try { savedPvp = JSON.parse(sessionStorage.getItem(PVP_SESSION_KEY)); } catch {}
+  if (!savedPvp?.roomId) return false;
+  const cfg = getCloudConfig();
+  if (!cfg.pvpServerUrl) return false;
+  const devId = sessionStorage.getItem('yugioh-dev-guest-id');
+  const token = authSession?.access_token || (devId ? `dev:${devId}:Duelist` : '');
+  if (!token) return false;
+  try {
+    const adapter = new OnlineSocketAdapter({
+      serverUrl: cfg.pvpServerUrl,
+      token,
+      profile: authProfile || { username: 'Duelist', elo: 1000 },
+      deck: getActiveDeckForPvp(),
+      mode: savedPvp.mode || MATCH_MODES.PRIVATE
+    });
+    await adapter.connect();
+    const res = await adapter.reconnectRoom(savedPvp.roomId);
+    if (res?.state) {
+      startOnlineMatch({ adapter, state: res.state, roomId: res.roomId, mode: savedPvp.mode || MATCH_MODES.PRIVATE });
+      notice = `Đã kết nối lại phòng đấu ${res.roomId}.`;
+      render();
+      return true;
+    }
+    adapter.destroy();
+  } catch {
+    sessionStorage.removeItem(PVP_SESSION_KEY);
+  }
+  return false;
+}
 
 app.innerHTML = `<div class="loading"><div class="magic-ring"></div><span>✦</span><h1>DUEL ARENA</h1></div>`;
 try {
   const [catRes, preRes, manRes] = await Promise.all([
     fetch('/catalog-data.json'),
     fetch('/preset-decks.json').catch(() => null),
-    fetch('/cards-manifest.json').catch(() => null)
+    fetch('/cards-manifest.json').catch(() => null),
+    loadRuntimeDefaults()
   ]);
   if (!catRes.ok) throw Error('Không tải được dữ liệu bài.');
   const data = await catRes.json();
   cards = Object.fromEntries(data.map(c => [c.id, c]));
   if (preRes?.ok) presets = await preRes.json();
   if (manRes?.ok) localArtIds = new Set(await manRes.json());
-  home();
+  await refreshAuthState();
+  await subscribeAuthChanges(() => refreshAuthState());
+  const reconnected = await attemptPvpReconnect();
+  if (!reconnected) home();
 } catch (e) {
   app.innerHTML = `<div class="loading"><h1>Lỗi tải dữ liệu</h1><p>${esc(e.message)}</p><button class="btn-battle" onclick="location.reload()">Thử lại</button></div>`;
 }

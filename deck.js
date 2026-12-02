@@ -1,4 +1,5 @@
 import { STARTER, cardRarity, isExtraMonster } from './duel-core.js';
+import { getCurrentSession, listMyCloudDecks, saveCloudDeck, activateCloudDeck } from './services/supabase-client.js';
 
 const KEY = 'yugioh-deck-v1';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -37,6 +38,7 @@ export async function openDeckEditor() {
       </header>
       <div class="deck-toolbar">
         <label>Tên bộ bài <input id="deck-name" maxlength="45" value="Bộ bài của tôi"></label>
+        <select id="deck-cloud" hidden aria-label="Bộ bài Cloud của bạn"></select>
         <div class="target-toggle" role="group" aria-label="Vùng thêm bài">
           <button type="button" class="active" data-target="auto">Main / Extra</button>
           <button type="button" data-target="side">Side Deck</button>
@@ -90,11 +92,14 @@ export async function openDeckEditor() {
   const q = s => root.querySelector(s);
   const saved = loadDeck();
   const deck = {
+    cloudId: saved?.cloudId || null,
     name: saved?.name || 'Bộ bài của tôi',
-    main: Array.isArray(saved?.main) ? saved.main : [],
+    main: Array.isArray(saved?.main) ? saved.main : [...STARTER],
     extra: Array.isArray(saved?.extra) ? saved.extra : [],
     side: Array.isArray(saved?.side) ? saved.side : []
   };
+  let cloudDecks = [];
+  let authUser = null;
   q('#deck-name').value = deck.name;
   let cards = [], byId = new Map(), presets = [], localArt = new Set(), addTarget = 'auto';
   const artUrl = id => localArt.has(id) ? `/cards/${id}.jpg` : `https://images.ygoprodeck.com/images/cards_small/${id}.jpg`;
@@ -159,6 +164,7 @@ export async function openDeckEditor() {
   q('#deck-preset').onchange = e => {
     const p = presets.find(x => x.id === e.target.value);
     if (!p) return;
+    deck.cloudId = null;
     deck.main = p.main.filter(id => byId.has(id));
     deck.extra = p.extra.filter(id => byId.has(id));
     deck.side = [];
@@ -202,6 +208,7 @@ export async function openDeckEditor() {
   };
 
   q('#deck-starter').onclick = () => {
+    deck.cloudId = null;
     deck.main = [...STARTER];
     deck.extra = [];
     deck.side = [];
@@ -210,10 +217,66 @@ export async function openDeckEditor() {
     message('Đã nạp bộ khởi đầu (40 lá).');
   };
 
-  q('#deck-save').onclick = () => {
+  function syncCloudSelect() {
+    const sel = q('#deck-cloud');
+    if (!authUser || !cloudDecks.length) {
+      sel.hidden = true;
+      return;
+    }
+    sel.hidden = false;
+    sel.innerHTML = `<option value="">Cloud Decks (${cloudDecks.length})</option>` + cloudDecks.map(d => (
+      `<option value="${escapeHTML(d.id)}" ${d.id === deck.cloudId ? 'selected' : ''}>${escapeHTML(d.deck_name)}${d.is_active ? ' ★' : ''}</option>`
+    )).join('');
+  }
+
+  q('#deck-cloud').onchange = async e => {
+    const row = cloudDecks.find(d => d.id === e.target.value);
+    if (!row) return;
+    deck.cloudId = row.id;
+    deck.name = row.deck_name;
+    deck.main = (row.cards_json?.main || []).filter(id => byId.has(id));
+    deck.extra = (row.cards_json?.extra || []).filter(id => byId.has(id));
+    deck.side = (row.cards_json?.side || []).filter(id => byId.has(id));
+    q('#deck-name').value = deck.name;
+    localStorage.setItem(KEY, JSON.stringify(deck));
+    renderDeck();
+    try {
+      await activateCloudDeck(authUser.id, row.id);
+      cloudDecks = await listMyCloudDecks(authUser.id);
+      syncCloudSelect();
+    } catch {}
+    window.dispatchEvent(new CustomEvent('yugioh-deck-updated'));
+    message(`Đã nạp & kích hoạt Cloud Deck “${deck.name}”.`);
+  };
+
+  q('#deck-save').onclick = async () => {
     deck.name = q('#deck-name').value.trim() || 'Bộ bài của tôi';
     localStorage.setItem(KEY, JSON.stringify(deck));
     window.dispatchEvent(new CustomEvent('yugioh-deck-updated'));
+    if (authUser) {
+      try {
+        const savedRow = await saveCloudDeck({
+          id: deck.cloudId,
+          userId: authUser.id,
+          name: deck.name,
+          main: deck.main,
+          extra: deck.extra,
+          side: deck.side,
+          isActive: true
+        });
+        if (savedRow?.id) {
+          deck.cloudId = savedRow.id;
+          localStorage.setItem(KEY, JSON.stringify(deck));
+        }
+        cloudDecks = await listMyCloudDecks(authUser.id);
+        syncCloudSelect();
+        message(`Đã lưu Cloud & cục bộ: “${deck.name}” (Main ${deck.main.length} · Extra ${deck.extra.length}).`);
+        return;
+      } catch (err) {
+        message(`Đã lưu cục bộ (lỗi đồng bộ Cloud: ${err.message}).`);
+        return;
+      }
+    }
     message(`Đã lưu “${deck.name}” (Main ${deck.main.length} · Extra ${deck.extra.length} · Side ${deck.side.length}).`);
   };
 
@@ -246,6 +309,15 @@ export async function openDeckEditor() {
         + (solos.length ? `<optgroup label="Solo Gate Decks (${solos.length})">${solos.map(opt).join('')}</optgroup>` : '');
     }
     if (manRes?.ok) localArt = new Set(await manRes.json());
+    q('#deck-name').value = deck.name;
+    try {
+      const session = await getCurrentSession();
+      authUser = session?.user || null;
+      if (authUser) {
+        cloudDecks = await listMyCloudDecks(authUser.id);
+        syncCloudSelect();
+      }
+    } catch {}
     renderDeck();
     renderBrowser();
     message(`${cards.length.toLocaleString('vi-VN')} lá YgoMaster · Main 40–60 · Extra 0–15 · Side 0–15`);

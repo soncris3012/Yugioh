@@ -81,7 +81,7 @@ export function validateFullDeck(full,cards){
   return [...new Set(errors)];
 }
 
-export function createDuel(cards,decks=[STARTER,STARTER],random=Math.random,extraDecks=[[],[]]){
+export function createDuel(cards,decks=[STARTER,STARTER],random=Math.random,extraDecks=[[],[]],firstPlayer=0){
   let uid=0;
   const shuffled=d=>{
     const a=d.map(id=>({id,uid:++uid}));
@@ -92,10 +92,11 @@ export function createDuel(cards,decks=[STARTER,STARTER],random=Math.random,extr
     return a;
   };
   for(const d of decks)need(!validateDeck(d,cards).length,validateDeck(d,cards).join(' '));
+  const starter=firstPlayer===1?1:0;
   const s={
     cards,
     turn:1,
-    active:0,
+    active:starter,
     phase:'main1',
     winner:null,
     emz:[null,null],
@@ -115,7 +116,7 @@ export function createDuel(cards,decks=[STARTER,STARTER],random=Math.random,extr
   };
   draw(s,0,5);
   draw(s,1,5);
-  note(s,'Trận đấu bắt đầu · Bạn đi trước.');
+  note(s,starter===0?'Trận đấu bắt đầu · Bạn đi trước.':'Trận đấu bắt đầu · Đối thủ đi trước.');
   return s;
 }
 

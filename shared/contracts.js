@@ -63,12 +63,18 @@ export function snapshotDuelState(state) {
   };
 }
 
-function normalizeViewerLog(entry, viewerIndex) {
-  if (viewerIndex !== 1 || typeof entry !== 'string') return entry;
-  return entry
-    .replace(/^Bạn\b/, '__SELF__')
-    .replace(/^Đối thủ\b/, 'Bạn')
-    .replace(/^__SELF__/, 'Đối thủ');
+function normalizeViewerLog(entry, viewerIndex, isPvp = false) {
+  if (typeof entry !== 'string') return entry;
+  if (viewerIndex === 1) {
+    return entry
+      .replace(/\bBạn\b/g, '__SELF__')
+      .replace(/\b(Đối thủ|CPU)\b/g, 'Bạn')
+      .replace(/__SELF__/g, 'Đối thủ');
+  }
+  if (isPvp) {
+    return entry.replace(/\bCPU\b/g, 'Đối thủ');
+  }
+  return entry;
 }
 
 function projectMonsterZone(u, isOwner) {
@@ -160,7 +166,7 @@ export function sanitizeStateForPlayer(fullState, viewerIndex = 0, metaByRawPlay
     active: fullState.active === selfIdx ? 0 : 1,
     phase: fullState.phase,
     winner,
-    log: fullState.log.map(line => normalizeViewerLog(line, selfIdx)),
+    log: fullState.log.map(line => normalizeViewerLog(line, selfIdx, !oppMeta.isBot)),
     players: [selfView, oppView]
   };
 }

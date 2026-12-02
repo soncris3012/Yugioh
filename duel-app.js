@@ -38,35 +38,41 @@ let matchEndedMeta = null;
 
 const holoCache = new Map();
 const holoLoading = new Set();
+const holoFailed = new Set();
+const holoSourceUrl = id => localArtIds.has(id) ? `/cards/${id}.jpg` : `/api/card-art?id=${id}`;
 
 function ensureHoloSprite(id) {
-  if (!localArtIds.has(id)) return null;
+  if (!id || holoFailed.has(id)) return null;
   if (holoCache.has(id)) return holoCache.get(id);
   if (holoLoading.has(id)) return null;
   holoLoading.add(id);
+
   const img = new Image();
+  img.crossOrigin = 'anonymous';
   img.onload = () => {
     try {
-      const S = 176;
+      const S = 192;
       const cv = document.createElement('canvas');
       cv.width = S;
       cv.height = S;
       const ctx = cv.getContext('2d');
-      const sx = Math.round(img.width * 0.125);
-      const sy = Math.round(img.height * 0.186);
-      const sw = Math.round(img.width * 0.75);
-      const sh = Math.round(img.height * 0.506);
+      // Tight crop inside the artwork window so zero card border frame leaks
+      const sx = Math.round(img.width * 0.145);
+      const sy = Math.round(img.height * 0.20);
+      const sw = Math.round(img.width * 0.71);
+      const sh = Math.round(img.height * 0.475);
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, S, S);
       const imgData = ctx.getImageData(0, 0, S, S);
       const px = imgData.data;
 
-      // Perimeter flood-fill keying with center-silhouette protection
+      // 4-edge BFS background removal with subject-core protection
       const visited = new Uint8Array(S * S);
       const queue = new Int32Array(S * S);
       const seedR = new Uint8Array(S * S);
       const seedG = new Uint8Array(S * S);
       const seedB = new Uint8Array(S * S);
-      let head = 0, tail = 0;
+      const alpha = new Float32Array(S * S).fill(255);
+      let head = 0, tail = 0, cleared = 0;
 
       const enqueue = (idx, r, g, b) => {
         if (visited[idx]) return;
@@ -78,10 +84,11 @@ function ensureHoloSprite(id) {
       };
 
       for (let x = 0; x < S; x++) {
-        const p = x * 4;
-        enqueue(x, px[p], px[p + 1], px[p + 2]);
+        const top = x, bot = (S - 1) * S + x;
+        enqueue(top, px[top * 4], px[top * 4 + 1], px[top * 4 + 2]);
+        enqueue(bot, px[bot * 4], px[bot * 4 + 1], px[bot * 4 + 2]);
       }
-      for (let y = 0; y < S * 0.86; y++) {
+      for (let y = 0; y < S; y++) {
         const l = y * S, rIdx = y * S + (S - 1);
         enqueue(l, px[l * 4], px[l * 4 + 1], px[l * 4 + 2]);
         enqueue(rIdx, px[rIdx * 4], px[rIdx * 4 + 1], px[rIdx * 4 + 2]);
@@ -93,11 +100,13 @@ function ensureHoloSprite(id) {
         const y = (idx / S) | 0;
         const p = idx * 4;
         const dx = (x - S * 0.5) / (S * 0.5);
-        const dy = (y - S * 0.54) / (S * 0.5);
+        const dy = (y - S * 0.5) / (S * 0.5);
         const distCenter = Math.hypot(dx, dy);
-        if (distCenter < 0.4) continue;
+        if (distCenter < 0.34) continue;
 
-        px[p + 3] = distCenter < 0.54 ? Math.min(px[p + 3], 135) : 0;
+        const nextA = distCenter < 0.45 ? Math.round(160 * (0.45 - distCenter) / 0.11) : 0;
+        if (nextA < alpha[idx]) alpha[idx] = nextA;
+        if (nextA === 0) cleared++;
 
         const sr = seedR[idx], sg = seedG[idx], sb = seedB[idx];
         const cr = px[p], cg = px[p + 1], cb = px[p + 2];
@@ -112,36 +121,69 @@ function ensureHoloSprite(id) {
           const np = n * 4;
           const stepDiff = Math.abs(px[np] - cr) + Math.abs(px[np + 1] - cg) + Math.abs(px[np + 2] - cb);
           const seedDiff = Math.abs(px[np] - sr) + Math.abs(px[np + 1] - sg) + Math.abs(px[np + 2] - sb);
-          if (stepDiff < 24 && seedDiff < 72) {
+          if (stepDiff < 28 && seedDiff < 78) {
             enqueue(n, sr, sg, sb);
           }
         }
       }
 
+      // If dense painted background stopped flood-fill (<28% cleared), apply organic vignette silhouette feather
+      const busyScene = cleared / (S * S) < 0.28;
       for (let y = 0; y < S; y++) {
         for (let x = 0; x < S; x++) {
-          const p = (y * S + x) * 4;
-          if (px[p + 3] === 0) continue;
-          const ny = y / S;
-          const nx = Math.abs(x / S - 0.5) * 2;
-          let alpha = px[p + 3];
-          if (ny > 0.84) alpha = Math.min(alpha, Math.round(255 * (1 - (ny - 0.84) / 0.16)));
-          if (nx > 0.86) alpha = Math.min(alpha, Math.round(255 * (1 - (nx - 0.86) / 0.14)));
-          px[p + 3] = Math.max(0, alpha);
+          const idx = y * S + x;
+          let a = alpha[idx];
+          const nx = x / S - 0.5;
+          const ny = y / S - 0.46;
+          if (busyScene) {
+            const d = Math.hypot(nx / 0.41, ny / 0.46);
+            if (d > 0.54) {
+              const fade = Math.max(0, 1 - Math.pow((d - 0.54) / 0.41, 1.45));
+              a = Math.min(a, 255 * fade);
+            }
+          }
+          // Smooth bottom emitter & side edge feathering so hologram rises organically from card
+          const yNorm = y / S;
+          const xAbs = Math.abs(nx) * 2;
+          if (yNorm > 0.85) a = Math.min(a, 255 * (1 - (yNorm - 0.85) / 0.15));
+          if (xAbs > 0.86) a = Math.min(a, 255 * (1 - (xAbs - 0.86) / 0.14));
+          alpha[idx] = Math.max(0, Math.min(255, a));
+        }
+      }
+
+      // 3x3 edge alpha feather pass to eliminate jagged pixelated edges
+      for (let y = 1; y < S - 1; y++) {
+        for (let x = 1; x < S - 1; x++) {
+          const idx = y * S + x;
+          const center = alpha[idx];
+          const sum =
+            alpha[idx - S - 1] + alpha[idx - S] + alpha[idx - S + 1] +
+            alpha[idx - 1] + center * 2 + alpha[idx + 1] +
+            alpha[idx + S - 1] + alpha[idx + S] + alpha[idx + S + 1];
+          const blended = sum / 10;
+          px[idx * 4 + 3] = Math.round(center === 255 && blended > 235 ? 255 : blended);
         }
       }
 
       ctx.putImageData(imgData, 0, 0);
       const url = cv.toDataURL('image/png');
       holoCache.set(id, url);
-      document.querySelectorAll(`[data-holo="${id}"]`).forEach(el => { el.src = url; });
+      document.querySelectorAll(`[data-holo="${id}"]`).forEach(el => {
+        el.src = url;
+        el.classList.remove('pending');
+        el.classList.add('ready');
+      });
     } catch {
-      // Fallback to raw art
+      holoFailed.add(id);
     } finally {
       holoLoading.delete(id);
     }
   };
-  img.src = art(id);
+  img.onerror = () => {
+    holoFailed.add(id);
+    holoLoading.delete(id);
+  };
+  img.src = holoSourceUrl(id);
   return null;
 }
 
@@ -847,7 +889,7 @@ function runAttackFlight() {
   const dist = Math.hypot(dx, dy);
   const angle = Math.atan2(dy, dx) * 180 / Math.PI;
   const atkId = fx.attacker.id;
-  const spriteSrc = (atkId && holoCache.get(atkId)) || (atkId ? art(atkId) : '');
+  const spriteSrc = (atkId && holoCache.get(atkId)) || '';
   const attr = atkId ? (cards[atkId]?.attribute || 'LIGHT') : 'LIGHT';
   const style = fx.attacker.style || attackStyleFor(cards[atkId]);
   const hitSvg = impactSvgs[style] || slashSvg;
@@ -990,8 +1032,7 @@ function mmzSlot(u, p, i) {
   if (u) {
     const posCls = u.position === 'defense' ? 'defense' : '';
     const isHolo = !hidden;
-    const isLocalHolo = localArtIds.has(u.id);
-    const holoSrc = isHolo ? (ensureHoloSprite(u.id) || art(u.id)) : '';
+    const holoSrc = isHolo ? ensureHoloSprite(u.id) : null;
     inner += `
       <div class="zone-card ${isHolo ? 'has-holo' : ''} ${highLevel ? 'aura-high' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
         ${hidden ? cardBack('defense-back') : cardImage(u.id, `card-pedestal ${posCls}`)}
@@ -1000,7 +1041,7 @@ function mmzSlot(u, p, i) {
         <div class="holo-projection ${highLevel ? 'boss-holo' : ''} ${u.position === 'defense' ? 'def-stance' : 'atk-stance'} ${isSummoned ? 'summoning' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
           ${highLevel ? `<span class="boss-circle-3d">${magicCircleSvg}</span>` : ''}
           <span class="holo-beam"></span>
-          <img class="holo-sprite ${isLocalHolo ? '' : 'remote-holo'}" data-holo="${u.id}" src="${holoSrc}" alt="" draggable="false">
+          <img class="holo-sprite ${holoSrc ? 'ready' : 'pending'}" data-holo="${u.id}" ${holoSrc ? `src="${holoSrc}"` : ''} alt="" draggable="false">
         </div>
       ` : ''}
       ${hidden
@@ -1063,7 +1104,7 @@ function stzSlot(u, p, i) {
       <span class="zone-badge ${u.faceDown ? 'set' : 'spell-on'}">${u.faceDown ? 'ÚP' : 'PHÉP'}</span>
     `;
   } else if (castingSpell) {
-    const holoSrc = ensureHoloSprite(castingSpell.id) || art(castingSpell.id);
+    const holoSrc = ensureHoloSprite(castingSpell.id);
     inner += `
       <span class="spell-ring-3d spell-${castingSpell.effect}">${magicCircleSvg}</span>
       <div class="zone-card stz-card has-holo">
@@ -1071,7 +1112,7 @@ function stzSlot(u, p, i) {
       </div>
       <div class="spell-holo-projection spell-${castingSpell.effect}">
         <span class="holo-beam spell"></span>
-        <img class="holo-sprite" data-holo="${castingSpell.id}" src="${holoSrc}" alt="" draggable="false">
+        <img class="holo-sprite ${holoSrc ? 'ready' : 'pending'}" data-holo="${castingSpell.id}" ${holoSrc ? `src="${holoSrc}"` : ''} alt="" draggable="false">
       </div>
       <span class="zone-badge spell-on">KÍCH HOẠT</span>
     `;

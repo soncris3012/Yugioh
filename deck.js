@@ -1,15 +1,19 @@
-import { STARTER, cardRarity } from './duel-core.js';
+import { STARTER, cardRarity, isExtraMonster } from './duel-core.js';
 
-const DB = '/cards-data.json';
 const KEY = 'yugioh-deck-v1';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const extra = c => /Fusion|Synchro|XYZ|Link/.test(c.type);
+const extra = isExtraMonster;
 const races = { 1: 'Warrior', 2: 'Spellcaster', 4: 'Fairy', 8: 'Fiend', 16: 'Zombie', 32: 'Machine', 64: 'Aqua', 128: 'Pyro', 256: 'Rock', 512: 'Winged Beast', 1024: 'Plant', 2048: 'Insect', 4096: 'Thunder', 8192: 'Dragon', 16384: 'Beast', 32768: 'Beast-Warrior', 65536: 'Dinosaur', 131072: 'Fish', 262144: 'Sea Serpent', 524288: 'Reptile', 1048576: 'Psychic', 2097152: 'Divine-Beast', 4194304: 'Creator God', 8388608: 'Wyrm', 16777216: 'Cyberse', 33554432: 'Illusion' };
+const banLabel = b => b === 0 ? ' · CẤM (0)' : b === 1 ? ' · GIỚI HẠN (1)' : b === 2 ? ' · BÁN GIỚI HẠN (2)' : '';
 const spellEffects = {
   84257639: 'Hồi 1000 LP cho bạn.',
   19523799: 'Gây 800 sát thương cho đối thủ.',
   66788016: 'Phá hủy quái thú ngửa có ATK thấp nhất của đối thủ.',
-  53129443: 'Phá hủy toàn bộ quái thú trên sân.'
+  53129443: 'Phá hủy toàn bộ quái thú trên sân.',
+  12580477: 'Phá hủy toàn bộ quái thú đối thủ.',
+  83764718: 'Hồi sinh quái thú mạnh nhất từ Mộ lên sân.',
+  55144522: 'Rút thêm 2 lá bài.',
+  18144506: 'Phá hủy toàn bộ Phép & Bẫy của đối thủ.'
 };
 const loadDeck = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
 
@@ -20,11 +24,12 @@ export async function openDeckEditor() {
     <section class="deck-editor" role="dialog" aria-modal="true" aria-label="Deck Studio">
       <header class="deck-top">
         <div>
-          <small>DUEL ARENA · CHUẨN MASTER RULE</small>
+          <small>DUEL ARENA · YGOMASTER MASTER RULE</small>
           <h2>DECK STUDIO</h2>
         </div>
         <div class="deck-actions">
-          <button id="deck-starter">Nạp bộ khởi đầu (40)</button>
+          <select id="deck-preset" aria-label="Bộ bài mẫu YgoMaster"><option value="">Nạp bộ YgoMaster…</option></select>
+          <button id="deck-starter">Khởi đầu (40)</button>
           <button id="deck-export">Xuất YDK</button>
           <button id="deck-save">Lưu bộ bài</button>
           <button id="deck-close" aria-label="Đóng">×</button>
@@ -36,7 +41,7 @@ export async function openDeckEditor() {
           <button type="button" class="active" data-target="auto">Main / Extra</button>
           <button type="button" data-target="side">Side Deck</button>
         </div>
-        <span id="deck-message" role="status">Main 40–60 · Extra 0–15 · Side 0–15 · Tối đa 3 bản</span>
+        <span id="deck-message" role="status">Đang tải kho bài YgoMaster…</span>
       </div>
       <div class="deck-columns">
         <aside class="deck-preview">
@@ -55,12 +60,13 @@ export async function openDeckEditor() {
           <div id="side-list" class="deck-grid"></div>
         </main>
         <aside class="deck-browser">
-          <div class="browser-head"><strong>KHO BÀI</strong><span id="card-count">Đang tải…</span></div>
-          <input id="deck-search" type="search" placeholder="Tìm tên hoặc mã bài...">
+          <div class="browser-head"><strong>KHO BÀI YGOMASTER</strong><span id="card-count">Đang tải…</span></div>
+          <input id="deck-search" type="search" placeholder="Tìm tên, tộc bài (Archetype) hoặc mã...">
           <div class="deck-filters">
             <select id="deck-type">
               <option value="">Tất cả loại</option>
               <option value="Monster">Quái thú</option>
+              <option value="Extra">Extra Deck</option>
               <option value="Spell">Phép</option>
               <option value="Trap">Bẫy</option>
             </select>
@@ -68,6 +74,10 @@ export async function openDeckEditor() {
               <option value="">Thuộc tính</option>
               <option>DARK</option><option>LIGHT</option><option>EARTH</option>
               <option>WATER</option><option>FIRE</option><option>WIND</option><option>DIVINE</option>
+            </select>
+            <select id="deck-rarity">
+              <option value="">Độ hiếm</option>
+              <option>UR</option><option>SR</option><option>R</option><option>N</option>
             </select>
           </div>
           <div id="card-list" class="card-browser-list"></div>
@@ -86,9 +96,16 @@ export async function openDeckEditor() {
     side: Array.isArray(saved?.side) ? saved.side : []
   };
   q('#deck-name').value = deck.name;
-  let cards = [], byId = new Map(), addTarget = 'auto';
+  let cards = [], byId = new Map(), presets = [], localArt = new Set(), addTarget = 'auto';
+  const artUrl = id => localArt.has(id) ? `/cards/${id}.jpg` : `https://images.ygoprodeck.com/images/cards_small/${id}.jpg`;
   const message = t => q('#deck-message').textContent = t;
   const close = () => root.remove();
+  root.addEventListener('error', e => {
+    if (e.target.tagName === 'IMG' && !e.target.dataset.fb) {
+      e.target.dataset.fb = '1';
+      e.target.src = '/card-back.webp';
+    }
+  }, true);
 
   function renderDeck() {
     const limits = { main: '40–60', extra: '0–15', side: '0–15' };
@@ -97,7 +114,7 @@ export async function openDeckEditor() {
       q(`#${zone}-list`).innerHTML = deck[zone].map((id, i) => {
         const c = byId.get(id);
         const r = cardRarity(c).toLowerCase();
-        return `<button class="deck-tile rarity-${r} ${c?.type?.includes('Spell') ? 'spell' : c?.type?.includes('Trap') ? 'trap' : ''}" data-zone="${zone}" data-index="${i}" title="${escapeHTML(c?.name || id)}"><img src="/cards/${id}.jpg" alt="${escapeHTML(c?.name || id)}"><span>${escapeHTML(c?.name || id)}</span><small>${c?.atk != null ? 'ATK ' + c.atk : '●'}</small></button>`;
+        return `<button class="deck-tile rarity-${r} ${c?.type?.includes('Spell') ? 'spell' : c?.type?.includes('Trap') ? 'trap' : ''}" data-zone="${zone}" data-index="${i}" title="${escapeHTML(c?.name || id)}"><img loading="lazy" src="${artUrl(id)}" alt="${escapeHTML(c?.name || id)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/card-back.webp';}"><span>${escapeHTML(c?.name || id)}</span><small>${c?.atk != null ? 'ATK ' + c.atk : '●'}</small></button>`;
       }).join('') || '<p class="deck-empty">Chưa có lá bài</p>';
     }
   }
@@ -105,10 +122,10 @@ export async function openDeckEditor() {
   function show(c) {
     const r = cardRarity(c);
     q('#preview-name').textContent = c.name;
-    q('#preview-id').innerHTML = `<span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id}`;
-    q('#preview-meta').textContent = [c.type, c.attribute, races[c.race] || c.race, c.level ? '★ ' + c.level : '', c.atk != null ? `ATK ${c.atk} / DEF ${c.def}` : ''].filter(Boolean).join(' · ');
+    q('#preview-id').innerHTML = `<span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id}${banLabel(c.ban)}`;
+    q('#preview-meta').textContent = [c.type, c.archetype, c.attribute, races[c.race] || c.race, c.level ? '★ ' + c.level : '', c.atk != null ? `ATK ${c.atk} / DEF ${c.def ?? '—'}` : ''].filter(Boolean).join(' · ');
     q('#preview-text').textContent = (spellEffects[c.id] ? `${spellEffects[c.id]}\n\n` : '') + (c.desc || '');
-    q('.preview-art').innerHTML = `<img src="/cards/${c.id}.jpg" alt="${escapeHTML(c.name)}">`;
+    q('.preview-art').innerHTML = `<img src="${artUrl(c.id)}" alt="${escapeHTML(c.name)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/card-back.webp';}">`;
     q('.preview-art').className = 'preview-art ' + (c.type.includes('Spell') ? 'spell' : c.type.includes('Trap') ? 'trap' : 'monster');
   }
 
@@ -116,11 +133,20 @@ export async function openDeckEditor() {
     const term = q('#deck-search').value.trim().toLowerCase();
     const type = q('#deck-type').value;
     const attr = q('#deck-attr').value;
-    const matches = cards.filter(c => (!term || String(c.id) === term || c.name.toLowerCase().includes(term)) && (!type || c.type.includes(type)) && (!attr || c.attribute === attr));
-    q('#card-count').textContent = `${matches.length.toLocaleString('vi-VN')} lá`;
-    q('#card-list').innerHTML = matches.map(c => {
+    const rar = q('#deck-rarity').value;
+    const matches = cards.filter(c => {
+      if (term && String(c.id) !== term && !c.name.toLowerCase().includes(term) && !(c.archetype || '').toLowerCase().includes(term)) return false;
+      if (type === 'Extra') { if (!extra(c)) return false; }
+      else if (type && !c.type.includes(type)) return false;
+      if (attr && c.attribute !== attr) return false;
+      if (rar && cardRarity(c) !== rar) return false;
+      return true;
+    });
+    const shown = matches.slice(0, 120);
+    q('#card-count').textContent = matches.length > 120 ? `120 / ${matches.length.toLocaleString('vi-VN')} lá` : `${matches.length.toLocaleString('vi-VN')} lá`;
+    q('#card-list').innerHTML = shown.map(c => {
       const r = cardRarity(c);
-      return `<button class="browser-card" data-id="${c.id}"><span class="browser-symbol ${c.type.includes('Spell') ? 'spell' : c.type.includes('Trap') ? 'trap' : 'monster'}"><img loading="lazy" src="/cards/${c.id}.jpg" alt="${escapeHTML(c.name)}"></span><span><strong>${escapeHTML(c.name)}</strong><small><em class="rarity-pill ${r.toLowerCase()}">${r}</em> #${c.id} · ${escapeHTML(c.type)}${c.atk != null ? ' · ' + c.atk + '/' + c.def : ''}</small></span><b>＋</b></button>`;
+      return `<button class="browser-card" data-id="${c.id}"><span class="browser-symbol ${c.type.includes('Spell') ? 'spell' : c.type.includes('Trap') ? 'trap' : 'monster'}"><img loading="lazy" src="${artUrl(c.id)}" alt="${escapeHTML(c.name)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/card-back.webp';}"></span><span><strong>${escapeHTML(c.name)}</strong><small><em class="rarity-pill ${r.toLowerCase()}">${r}</em> #${c.id} · ${escapeHTML(c.type)}${c.atk != null ? ' · ' + c.atk + '/' + (c.def ?? '—') : ''}${banLabel(c.ban)}</small></span><b>＋</b></button>`;
     }).join('') || '<p class="deck-empty">Không tìm thấy lá bài.</p>';
   }
 
@@ -129,6 +155,19 @@ export async function openDeckEditor() {
   q('#deck-search').oninput = renderBrowser;
   q('#deck-type').onchange = renderBrowser;
   q('#deck-attr').onchange = renderBrowser;
+  q('#deck-rarity').onchange = renderBrowser;
+  q('#deck-preset').onchange = e => {
+    const p = presets.find(x => x.id === e.target.value);
+    if (!p) return;
+    deck.main = p.main.filter(id => byId.has(id));
+    deck.extra = p.extra.filter(id => byId.has(id));
+    deck.side = [];
+    deck.name = p.name;
+    q('#deck-name').value = p.name;
+    if (p.focusId && byId.has(p.focusId)) show(byId.get(p.focusId));
+    renderDeck();
+    message(`Đã nạp “${p.name}” (Main ${deck.main.length} · Extra ${deck.extra.length}). Hãy nhấn Lưu bộ bài để dùng đấu!`);
+  };
   root.querySelectorAll('[data-target]').forEach(btn => {
     btn.onclick = () => {
       addTarget = btn.dataset.target;
@@ -189,13 +228,22 @@ export async function openDeckEditor() {
   };
 
   try {
-    const response = await fetch(DB);
-    if (!response.ok) throw Error(response.status);
-    cards = (await response.json()).filter(c => c.id && c.name && c.type);
+    const [catRes, preRes, manRes] = await Promise.all([
+      fetch('/catalog-data.json'),
+      fetch('/preset-decks.json').catch(() => null),
+      fetch('/cards-manifest.json').catch(() => null)
+    ]);
+    if (!catRes.ok) throw Error(catRes.status);
+    cards = (await catRes.json()).filter(c => c.id && c.name && c.type);
     byId = new Map(cards.map(c => [c.id, c]));
+    if (preRes?.ok) {
+      presets = await preRes.json();
+      q('#deck-preset').innerHTML = `<option value="">Nạp bộ YgoMaster (${presets.length})</option>` + presets.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} (${p.main.length}+${p.extra.length})</option>`).join('');
+    }
+    if (manRes?.ok) localArt = new Set(await manRes.json());
     renderDeck();
     renderBrowser();
-    message(`${cards.length.toLocaleString('vi-VN')} lá · Main 40–60 · Extra 0–15 · Side 0–15`);
+    message(`${cards.length.toLocaleString('vi-VN')} lá YgoMaster · Main 40–60 · Extra 0–15 · Side 0–15`);
   } catch {
     message('Không thể tải dữ liệu bài.');
   }

@@ -128,6 +128,7 @@ export function sanitizeStateForPlayer(fullState, viewerIndex = 0, metaByRawPlay
     extra: (selfRaw.extra || []).map(c => ({ uid: c.uid, id: c.id })),
     field: selfRaw.field.map(u => projectMonsterZone(u, true)),
     stz: selfRaw.stz.map(u => projectSpellZone(u, true)),
+    fieldSpell: selfRaw.fieldSpell ? { uid: selfRaw.fieldSpell.uid, id: selfRaw.fieldSpell.id } : null,
     grave: selfRaw.grave.map(c => ({ uid: c.uid, id: c.id })),
     banish: (selfRaw.banish || []).map(c => ({ uid: c.uid, id: c.id })),
     normalUsed: !!selfRaw.normalUsed
@@ -142,6 +143,7 @@ export function sanitizeStateForPlayer(fullState, viewerIndex = 0, metaByRawPlay
     extraCount: oppRaw.extra?.length || 0,
     field: oppRaw.field.map(u => projectMonsterZone(u, false)),
     stz: oppRaw.stz.map(u => projectSpellZone(u, false)),
+    fieldSpell: oppRaw.fieldSpell ? { uid: oppRaw.fieldSpell.uid, id: oppRaw.fieldSpell.id } : null,
     grave: oppRaw.grave.map(c => ({ uid: c.uid, id: c.id })),
     banish: (oppRaw.banish || []).map(c => c.faceDown ? { hidden: true, faceDown: true } : { uid: c.uid, id: c.id }),
     normalUsed: !!oppRaw.normalUsed

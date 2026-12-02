@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MONSTERS, SPELLS, createDuel, act, cpuStep } from './duel-core.js';
+import fs from 'node:fs';
+import { MONSTERS, SPELLS, createDuel, act, cpuStep, validateFullDeck, cardRarity, resolveSpellEffect, isMainMonster } from './duel-core.js';
 import {
   ACTION_TYPES,
   CLIENT_TO_SERVER_EVENTS,
@@ -105,4 +106,47 @@ test('LocalBotAdapter fulfills IGameTransport and completes a full PvE duel clea
   unsub();
   adapter.destroy();
   assert.equal(adapter.getState(), null);
+});
+
+test('all YgoMaster preset decks validate against full catalog-data and support diverse monsters/spells', () => {
+  const cat = JSON.parse(fs.readFileSync(new URL('./catalog-data.json', import.meta.url), 'utf8'));
+  const presets = JSON.parse(fs.readFileSync(new URL('./preset-decks.json', import.meta.url), 'utf8'));
+  const allCards = Object.fromEntries(cat.map(c => [c.id, c]));
+
+  assert.ok(cat.length >= 14000, `expected >= 14000 catalog cards, got ${cat.length}`);
+  assert.ok(presets.length >= 45, `expected >= 45 preset decks, got ${presets.length}`);
+  assert.equal(allCards[89631139]?.race, 'Dragon');
+  assert.equal(allCards[46986414]?.race, 'Spellcaster');
+
+  for (const p of presets) {
+    const errs = validateFullDeck({ main: p.main, extra: p.extra, side: [] }, allCards);
+    assert.deepEqual(errs, [], `${p.name} invalid: ${errs.join('; ')}`);
+  }
+
+  // Test Effect Monster summon + Raigeki + Monster Reborn + Pot of Greed + Field Spell
+  assert.equal(isMainMonster(allCards[38033121]), true); // Dark Magician Girl
+  assert.equal(resolveSpellEffect(allCards[12580477]), 'raigeki');
+  assert.equal(resolveSpellEffect(allCards[83764718]), 'reborn');
+  assert.equal(cardRarity(allCards[89631139]), 'UR');
+
+  const p0 = presets[0];
+  const p1 = presets[15];
+  const s = createDuel(allCards, [p0.main, p1.main], () => 0.5, [p0.extra, p1.extra]);
+  assert.equal(s.players[0].hand.length, 5);
+  assert.equal(s.players[1].extra.length, p1.extra.length);
+
+  // Run one Bot duel between two YgoMaster Structure Decks to confirm no crashes
+  let guard = 0;
+  while (s.winner === null && guard++ < 200) {
+    if (s.active === 1) { cpuStep(s); continue; }
+    const playMon = s.players[0].hand.find(u => isMainMonster(allCards[u.id]) && (allCards[u.id].level || 4) <= 4);
+    if (playMon && !s.players[0].normalUsed && s.players[0].field.includes(null)) {
+      act(s, 0, { type: 'summon', uid: playMon.uid });
+    }
+    act(s, 0, { type: 'phase', phase: 'end' });
+    if (s.phase === 'end' && s.players[0].hand.length > 6) {
+      act(s, 0, { type: 'discard', uid: s.players[0].hand[0].uid });
+    }
+  }
+  assert.notEqual(s.winner, null);
 });

@@ -60,6 +60,7 @@ export interface ClientPlayerView {
   extra?: VisibleCardSlot[];
   field: [ClientMonsterZone, ClientMonsterZone, ClientMonsterZone, ClientMonsterZone, ClientMonsterZone];
   stz: [ClientSpellTrapZone, ClientSpellTrapZone, ClientSpellTrapZone, ClientSpellTrapZone, ClientSpellTrapZone];
+  fieldSpell: VisibleCardSlot | null;
   grave: VisibleCardSlot[];
   banish: Array<VisibleCardSlot | HiddenCardSlot>;
   normalUsed: boolean;

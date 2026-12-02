@@ -1,12 +1,17 @@
-import { cardRarity } from './duel-core.js';
+import { cardRarity, isMainMonster, isSpellOrTrap, isExtraMonster } from './duel-core.js';
 
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const races = { 1: 'Warrior', 2: 'Spellcaster', 4: 'Fairy', 8: 'Fiend', 16: 'Zombie', 32: 'Machine', 64: 'Aqua', 128: 'Pyro', 256: 'Rock', 512: 'Winged Beast', 1024: 'Plant', 2048: 'Insect', 4096: 'Thunder', 8192: 'Dragon', 16384: 'Beast', 32768: 'Beast-Warrior', 65536: 'Dinosaur', 131072: 'Fish', 262144: 'Sea Serpent', 524288: 'Reptile', 1048576: 'Psychic', 2097152: 'Divine-Beast', 8388608: 'Wyrm', 16777216: 'Cyberse', 33554432: 'Illusion' };
+const banText = b => b === 0 ? ' · CẤM (0)' : b === 1 ? ' · GIỚI HẠN (1)' : b === 2 ? ' · BÁN GIỚI HẠN (2)' : '';
 const effects = {
   84257639: 'Hồi 1000 LP cho bạn.',
   19523799: 'Gây 800 sát thương cho đối thủ.',
   66788016: 'Phá hủy quái thú ngửa có ATK thấp nhất của đối thủ.',
-  53129443: 'Phá hủy tất cả quái thú trên sân.'
+  53129443: 'Phá hủy tất cả quái thú trên sân.',
+  12580477: 'Phá hủy toàn bộ quái thú đối thủ.',
+  83764718: 'Hồi sinh quái thú từ Mộ.',
+  55144522: 'Rút thêm 2 lá bài.',
+  18144506: 'Phá hủy toàn bộ Phép & Bẫy của đối thủ.'
 };
 
 export async function openCatalog() {
@@ -16,13 +21,13 @@ export async function openCatalog() {
     <section class="catalog-panel" role="dialog" aria-modal="true" aria-label="Kho lá bài">
       <header>
         <div>
-          <small>DUEL ARENA</small>
+          <small>DUEL ARENA · YGOMASTER</small>
           <h2>KHO LÁ BÀI</h2>
         </div>
         <button id="catalog-close" aria-label="Đóng">×</button>
       </header>
       <div class="catalog-tools">
-        <input id="catalog-search" type="search" placeholder="Tìm tên hoặc mã bài..." aria-label="Tìm lá bài">
+        <input id="catalog-search" type="search" placeholder="Tìm tên, tộc bài hoặc mã bài..." aria-label="Tìm lá bài">
         <select id="catalog-kind" aria-label="Loại bài">
           <option value="">Tất cả loại</option>
           <option>Monster</option>
@@ -53,22 +58,23 @@ export async function openCatalog() {
   root.onclick = e => { if (e.target === root) close(); };
   root.addEventListener('error', e => { if (e.target.tagName === 'IMG' && !e.target.dataset.fallback) { e.target.dataset.fallback = '1'; e.target.src = '/card-back.webp'; } }, true);
 
-  let all = [], playable = new Set(), matches = [], page = 0;
-  const image = c => playable.has(c.id) ? `/cards/${c.id}.jpg` : `https://images.ygoprodeck.com/images/cards_small/${c.id}.jpg`;
+  let all = [], localArt = new Set(), matches = [], page = 0;
+  const isPlayable = c => isMainMonster(c) || isSpellOrTrap(c) || isExtraMonster(c);
+  const image = c => localArt.has(c.id) ? `/cards/${c.id}.jpg` : `https://images.ygoprodeck.com/images/cards_small/${c.id}.jpg`;
 
   function show(c) {
-    const active = playable.has(c.id);
+    const active = isPlayable(c);
     const r = cardRarity(c);
-    const kind = c.type.includes('Trap') ? 'Bẫy' : c.type.includes('Spell') ? 'Phép' : 'Quái thú';
+    const kind = c.type.includes('Trap') ? 'Bẫy' : c.type.includes('Spell') ? 'Phép' : (isExtraMonster(c) ? 'Extra Deck' : 'Quái thú');
     const effectNote = effects[c.id] ? `<div class="catalog-effect">${escapeHTML(effects[c.id])}</div>` : '';
     q('#catalog-detail').innerHTML = `
-      <img src="${image(c)}" alt="${escapeHTML(c.name)}">
+      <img src="${image(c)}" alt="${escapeHTML(c.name)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/card-back.webp';}">
       <div class="catalog-badge-row">
-        <small><span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id} · ${kind}</small>
+        <small><span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id} · ${kind}${banText(c.ban)}</small>
         <span class="${active ? 'catalog-playable' : 'catalog-unavailable'}">${active ? 'Dùng trong Deck' : 'Tra cứu'}</span>
       </div>
       <h3>${escapeHTML(c.name)}</h3>
-      <div class="catalog-stats">${escapeHTML(c.type)}${c.attribute ? ` · ${escapeHTML(c.attribute)}` : ''}${c.race && c.type.includes('Monster') ? ` · ${escapeHTML(races[c.race] || c.race)}` : ''}${c.level ? ` · ★ ${c.level}` : ''}${c.atk != null ? ` · ATK ${c.atk} / DEF ${c.def ?? '—'}` : ''}</div>
+      <div class="catalog-stats">${escapeHTML(c.type)}${c.archetype ? ` · ${escapeHTML(c.archetype)}` : ''}${c.attribute ? ` · ${escapeHTML(c.attribute)}` : ''}${c.race && c.type.includes('Monster') ? ` · ${escapeHTML(races[c.race] || c.race)}` : ''}${c.level ? ` · ★ ${c.level}` : ''}${c.atk != null ? ` · ATK ${c.atk} / DEF ${c.def ?? '—'}` : ''}</div>
       ${effectNote}
       <p class="original-text">${escapeHTML(c.desc || 'Không có mô tả.')}</p>
     `;
@@ -79,7 +85,8 @@ export async function openCatalog() {
     q('#catalog-total').textContent = `${matches.length.toLocaleString('vi-VN')} / ${all.length.toLocaleString('vi-VN')} lá`;
     q('#catalog-list').innerHTML = visible.map(c => {
       const r = cardRarity(c);
-      return `<button data-id="${c.id}" class="catalog-row"><img loading="lazy" src="${image(c)}" alt=""><span><b>${escapeHTML(c.name)}</b><small><em class="rarity-pill ${r.toLowerCase()}">${r}</em> #${c.id} · ${escapeHTML(c.type)}</small></span><em class="${playable.has(c.id) ? 'ok' : ''}">${playable.has(c.id) ? 'Có thể dùng' : 'Tra cứu'}</em></button>`;
+      const active = isPlayable(c);
+      return `<button data-id="${c.id}" class="catalog-row"><img loading="lazy" src="${image(c)}" alt="" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/card-back.webp';}"><span><b>${escapeHTML(c.name)}</b><small><em class="rarity-pill ${r.toLowerCase()}">${r}</em> #${c.id} · ${escapeHTML(c.type)}${banText(c.ban)}</small></span><em class="${active ? 'ok' : ''}">${active ? 'Có thể dùng' : 'Tra cứu'}</em></button>`;
     }).join('') || '<p class="catalog-empty">Không tìm thấy lá bài.</p>';
     q('#catalog-page').textContent = `${page + 1} / ${Math.max(1, Math.ceil(matches.length / 60))}`;
     q('#catalog-prev').disabled = page === 0;
@@ -89,7 +96,7 @@ export async function openCatalog() {
   function filter() {
     const term = q('#catalog-search').value.trim().toLocaleLowerCase();
     const kind = q('#catalog-kind').value;
-    matches = all.filter(c => (!term || String(c.id) === term || c.name.toLocaleLowerCase().includes(term)) && (!kind || c.type.includes(kind)));
+    matches = all.filter(c => (!term || String(c.id) === term || c.name.toLocaleLowerCase().includes(term) || (c.archetype || '').toLocaleLowerCase().includes(term)) && (!kind || c.type.includes(kind)));
     page = 0;
     render();
   }
@@ -101,10 +108,10 @@ export async function openCatalog() {
   q('#catalog-list').onclick = e => { const b = e.target.closest('[data-id]'); if (b) show(all.find(c => c.id === Number(b.dataset.id))); };
 
   try {
-    const [catalog, classic] = await Promise.all([fetch('/catalog-data.json'), fetch('/cards-data.json')]);
-    if (!catalog.ok || !classic.ok) throw Error('Không tải được dữ liệu lá bài.');
+    const [catalog, manifest] = await Promise.all([fetch('/catalog-data.json'), fetch('/cards-manifest.json').catch(() => null)]);
+    if (!catalog.ok) throw Error('Không tải được dữ liệu lá bài.');
     all = await catalog.json();
-    playable = new Set((await classic.json()).map(c => c.id));
+    if (manifest?.ok) localArt = new Set(await manifest.json());
     filter();
   } catch (e) {
     q('#catalog-total').textContent = e.message;

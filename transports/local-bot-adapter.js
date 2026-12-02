@@ -21,13 +21,22 @@ export class LocalBotAdapter extends IGameTransport {
     this.#hasPendingFx = hasPendingFx;
   }
 
-  start({ deck = STARTER, extraDeck = [], deckName = 'Khởi đầu', playerName = 'Bạn' } = {}) {
+  start({
+    deck = STARTER,
+    extraDeck = [],
+    deckName = 'Khởi đầu',
+    playerName = 'Bạn',
+    opponentDeck = STARTER,
+    opponentExtraDeck = [],
+    opponentName = 'Shadow Duelist',
+    opponentDeckName = 'Classic Starter'
+  } = {}) {
     clearTimeout(this.#timer);
     this.#metaByPlayer = [
       { id: null, label: 'DUELIST', name: playerName, sideTag: 'BLUE SIDE', deckName, elo: 1000, isBot: false },
-      { id: null, label: 'CPU', name: 'Shadow Duelist', sideTag: 'RED SIDE · CPU', deckName: 'Classic Starter', elo: 1000, isBot: true }
+      { id: null, label: 'CPU', name: opponentName, sideTag: 'RED SIDE · CPU', deckName: opponentDeckName, elo: 1000, isBot: true }
     ];
-    this.#rawGame = createDuel(this.#cards, [deck, STARTER], this.#rng, [extraDeck, []]);
+    this.#rawGame = createDuel(this.#cards, [deck, opponentDeck], this.#rng, [extraDeck, opponentExtraDeck]);
     this.#clientState = sanitizeStateForPlayer(this.#rawGame, 0, this.#metaByPlayer);
     this.emit({ state: this.#clientState, prevSnapshot: null, action: null, source: 'init' });
     this.#scheduleBotTurn();

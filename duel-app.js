@@ -1,4 +1,4 @@
-import { STARTER, SPELLS, validateDeck, cardRarity } from './duel-core.js';
+import { STARTER, SPELLS, validateDeck, cardRarity, isMainMonster, isSpellOrTrap, resolveSpellEffect } from './duel-core.js';
 import { LocalBotAdapter } from './transports/local-bot-adapter.js';
 import { openDeckEditor } from './deck.js';
 import { openCatalog } from './catalog.js';
@@ -7,6 +7,8 @@ const app = document.querySelector('#app');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let cards = {};
+let presets = [];
+let localArtIds = new Set();
 let game = null;
 let transport = null;
 let unbindTransport = null;
@@ -16,7 +18,7 @@ let fxTimer = null;
 let notice = '';
 let screen = 'home';
 let logOpen = false;
-let deckChoice = 'starter';
+let deckChoice = 'starter'; // 'starter' | 'saved' | 'ygomaster'
 let viewMode = localStorage.getItem('yugioh-view-v1') === 'wcs' ? 'wcs' : 'h5';
 let matchScore = { player: 0, cpu: 0 };
 let scoredCurrentGame = false;
@@ -26,6 +28,7 @@ const holoCache = new Map();
 const holoLoading = new Set();
 
 function ensureHoloSprite(id) {
+  if (!localArtIds.has(id)) return null;
   if (holoCache.has(id)) return holoCache.get(id);
   if (holoLoading.has(id)) return null;
   holoLoading.add(id);
@@ -130,14 +133,18 @@ function ensureHoloSprite(id) {
   return null;
 }
 
-const art = id => `/cards/${id}.jpg`;
-const cardImage = (id, cls = '') => `<img class="${cls}" src="${art(id)}" alt="${esc(cards[id]?.name)}" draggable="false">`;
+const art = id => localArtIds.has(id) ? `/cards/${id}.jpg` : `https://images.ygoprodeck.com/images/cards_small/${id}.jpg`;
+const cardImage = (id, cls = '') => `<img class="${cls}" src="${art(id)}" alt="${esc(cards[id]?.name)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/card-back.webp';}" draggable="false">`;
 const cardBack = (cls = '') => `<img class="card-back ${cls}" src="/card-back.webp" alt="Mặt sau lá bài" draggable="false">`;
 const spellShort = {
   84257639: 'Hồi 1000 LP cho bản thân.',
   19523799: 'Gây 800 sát thương LP cho đối thủ.',
   66788016: 'Phá hủy quái thú ngửa có ATK thấp nhất của đối thủ.',
-  53129443: 'Phá hủy toàn bộ quái thú trên sân.'
+  53129443: 'Phá hủy toàn bộ quái thú trên sân.',
+  12580477: 'Phá hủy toàn bộ quái thú đối thủ.',
+  83764718: 'Hồi sinh quái thú mạnh nhất từ Mộ lên sân.',
+  55144522: 'Rút thêm 2 lá bài.',
+  18144506: 'Phá hủy toàn bộ Phép & Bẫy của đối thủ.'
 };
 const phaseLabels = { draw: 'Draw Phase', standby: 'Standby Phase', main1: 'Main Phase 1', battle: 'Battle Phase', main2: 'Main Phase 2', end: 'End Phase' };
 
@@ -163,12 +170,61 @@ const avatarRival = `<img class="duelist-portrait" src="/avatar-rival.webp?v=8" 
 
 const heroStand = `<img class="hero-stand-img" src="/hero-duelist.webp?v=8" alt="Duelist Hero">`;
 
-const slashSvg = `
-<svg viewBox="0 0 120 120" class="slash-svg" aria-hidden="true">
-  <path d="M18 102 L104 16" stroke="#fff7d6" stroke-width="10" stroke-linecap="round"/>
-  <path d="M14 106 L108 12" stroke="#ff4d63" stroke-width="5" stroke-linecap="round"/>
-  <path d="M22 24 L98 98" stroke="#7de5ff" stroke-width="6" stroke-linecap="round"/>
-</svg>`;
+const impactSvgs = {
+  blade: `<svg viewBox="0 0 120 120" class="slash-svg blade" aria-hidden="true"><path d="M12 108 L108 12" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/><path d="M10 110 L110 10" stroke="#7de5ff" stroke-width="5" stroke-linecap="round"/></svg>`,
+  cleave: `<svg viewBox="0 0 120 120" class="slash-svg cleave" aria-hidden="true"><path d="M14 98 L106 18" stroke="#ffe794" stroke-width="12" stroke-linecap="round"/><path d="M18 22 L102 102" stroke="#ff4558" stroke-width="11" stroke-linecap="round"/><circle cx="60" cy="60" r="24" fill="none" stroke="#fff3c4" stroke-width="3" stroke-dasharray="10 6"/></svg>`,
+  dragon: `<svg viewBox="0 0 120 120" class="slash-svg dragon" aria-hidden="true"><circle cx="60" cy="60" r="36" fill="none" stroke="#e8fbff" stroke-width="5"/><polygon points="60,4 72,44 114,44 79,68 92,108 60,84 28,108 41,68 6,44 48,44" fill="rgba(165,245,255,.45)" stroke="#ffffff" stroke-width="2.5"/></svg>`,
+  magic: `<svg viewBox="0 0 120 120" class="slash-svg magic" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="rgba(135,55,255,.22)" stroke="#d88cff" stroke-width="3"/><polygon points="60,12 102,84 18,84" fill="none" stroke="#65ffe1" stroke-width="2.5"/><polygon points="60,108 18,36 102,36" fill="none" stroke="#d88cff" stroke-width="2.5"/></svg>`,
+  thunder: `<svg viewBox="0 0 120 120" class="slash-svg thunder" aria-hidden="true"><polygon points="68,6 30,62 56,62 42,114 92,50 64,50" fill="#fff59d" stroke="#cf7dff" stroke-width="3.5" stroke-linejoin="round"/></svg>`,
+  water: `<svg viewBox="0 0 120 120" class="slash-svg water" aria-hidden="true"><circle cx="60" cy="60" r="44" fill="none" stroke="#6ae9ff" stroke-width="4" stroke-dasharray="14 8"/><path d="M60 10 L60 110 M10 60 L110 60 M24 24 L96 96 M96 24 L24 96" stroke="#d7fbff" stroke-width="4" stroke-linecap="round"/></svg>`,
+  earth: `<svg viewBox="0 0 120 120" class="slash-svg earth" aria-hidden="true"><path d="M16 96 L48 64 L36 46 L72 24 L104 42 L80 68 L96 100" fill="none" stroke="#ffd269" stroke-width="6" stroke-linejoin="round"/><path d="M26 84 L58 60 L78 76 L102 64" fill="none" stroke="#ff5e3a" stroke-width="4"/></svg>`,
+  fire: `<svg viewBox="0 0 120 120" class="slash-svg fire" aria-hidden="true"><circle cx="60" cy="60" r="38" fill="rgba(255,95,40,.35)" stroke="#ffb869" stroke-width="4"/><path d="M60 12 Q82 44 68 62 Q92 64 78 96 Q60 110 42 96 Q28 64 52 62 Q38 44 60 12Z" fill="#ffdf85" stroke="#ff5722" stroke-width="3"/></svg>`,
+  wind: `<svg viewBox="0 0 120 120" class="slash-svg wind" aria-hidden="true"><path d="M16 74 Q54 14 104 46" fill="none" stroke="#75ffbf" stroke-width="7" stroke-linecap="round"/><path d="M22 96 Q64 42 102 78" fill="none" stroke="#d4ffea" stroke-width="5" stroke-linecap="round"/></svg>`
+};
+
+const slashSvg = impactSvgs.cleave;
+
+const CARD_COMBAT_STYLE = {
+  89631139: 'dragon',
+  46986414: 'magic',
+  15025844: 'magic',
+  70781052: 'thunder',
+  97590747: 'thunder',
+  6368038: 'blade',
+  91152256: 'blade',
+  5053103: 'cleave',
+  14898066: 'cleave',
+  48305365: 'cleave',
+  13039848: 'earth',
+  23771716: 'water'
+};
+
+const RACE_STYLE_MAP = {
+  8192: 'dragon',
+  2: 'magic',
+  1048576: 'magic',
+  4096: 'thunder',
+  8: 'thunder',
+  1: 'blade',
+  32768: 'cleave',
+  16384: 'cleave',
+  65536: 'cleave',
+  131072: 'water',
+  64: 'water',
+  262144: 'water',
+  256: 'earth',
+  128: 'fire',
+  512: 'wind',
+  4: 'wind'
+};
+
+function attackStyleFor(card) {
+  if (!card) return 'cleave';
+  if (CARD_COMBAT_STYLE[card.id]) return CARD_COMBAT_STYLE[card.id];
+  const raceStyle = RACE_STYLE_MAP[Number(card.race)];
+  if (raceStyle) return raceStyle;
+  return { LIGHT: 'dragon', DARK: 'magic', WATER: 'water', FIRE: 'fire', EARTH: 'earth', WIND: 'wind' }[card.attribute] || 'cleave';
+}
 
 const magicCircleSvg = `
 <svg viewBox="0 0 120 120" class="magic-circle-svg" aria-hidden="true">
@@ -222,7 +278,7 @@ function home() {
   if (deckChoice === 'saved' && (!saved || !saved.valid)) deckChoice = 'starter';
   const activeDeckLabel = deckChoice === 'saved' && saved?.valid
     ? `${saved.name} (${saved.main.length})`
-    : 'Khởi đầu (40)';
+    : (deckChoice === 'ygomaster' && presets.length ? `YgoMaster Ngẫu nhiên (${presets.length} bộ)` : 'Khởi đầu (40)');
 
   app.innerHTML = `
     <div class="cosmic-bg dash-bg">
@@ -242,8 +298,8 @@ function home() {
 
         <div class="dash-top-right">
           <div class="dash-stat-pills">
-            <span class="stat-pill gold"><b>${Object.keys(cards).length}</b> Lá Classic</span>
-            <span class="stat-pill cyan"><b>14.794</b> Kho bài</span>
+            <span class="stat-pill gold"><b>${presets.length || 34}</b> Bộ YgoMaster</span>
+            <span class="stat-pill cyan"><b>${Object.keys(cards).length.toLocaleString('vi-VN')}</b> Lá bài</span>
           </div>
           <nav class="dash-circle-nav">
             <button class="circle-btn" data-catalog title="Kho lá bài" aria-label="Kho lá bài">${icons.catalog}<small>Thư viện</small></button>
@@ -304,11 +360,11 @@ function home() {
               </div>
             </button>
 
-            <button class="hex-btn hex-pick-deck ${deckChoice === 'saved' ? 'alt' : ''}" data-cycle-deck>
+            <button class="hex-btn hex-pick-deck ${deckChoice !== 'starter' ? 'alt' : ''}" data-cycle-deck>
               <div class="hex-inner">
                 ${icons.cards}
-                <b>${deckChoice === 'saved' ? 'DECK LƯU' : 'KHỞI ĐẦU'}</b>
-                <span>${saved?.valid ? 'Đổi Deck' : '40 Lá'}</span>
+                <b>${deckChoice === 'saved' ? 'DECK LƯU' : deckChoice === 'ygomaster' ? 'YGOMASTER' : 'KHỞI ĐẦU'}</b>
+                <span>${deckChoice === 'ygomaster' ? `${presets.length} Bộ` : saved?.valid ? 'Đổi Deck' : '40 Lá'}</span>
               </div>
             </button>
 
@@ -338,9 +394,9 @@ function home() {
   app.querySelector('[data-cycle-deck]').onclick = () => {
     const info = getSavedDeckInfo();
     if (deckChoice === 'starter') {
-      if (!info) { openDeckEditor(); return; }
-      if (!info.valid) { notice = info.error; openDeckEditor(); return; }
-      deckChoice = 'saved';
+      deckChoice = info?.valid ? 'saved' : (presets.length ? 'ygomaster' : 'starter');
+    } else if (deckChoice === 'saved') {
+      deckChoice = presets.length ? 'ygomaster' : 'starter';
     } else {
       deckChoice = 'starter';
     }
@@ -355,23 +411,40 @@ function home() {
     };
   });
 
-  app.querySelector('[data-start]').onclick = () => {
-    if (deckChoice === 'saved') {
-      const info = getSavedDeckInfo();
-      if (!info || !info.valid) {
-        notice = info?.error || 'Bạn chưa lưu bộ bài hợp lệ.';
-        home();
-        return;
-      }
-      start(info.main, info.extra, info.name);
-    } else {
-      start(STARTER, [], 'Classic Starter');
-    }
-  };
+  app.querySelector('[data-start]').onclick = launchSelectedMatch;
 
   app.querySelectorAll('[data-inspect]').forEach(b => {
     b.onclick = () => inspect(Number(b.dataset.inspect));
   });
+}
+
+function pickRandomPreset(excludeId = null) {
+  const pool = presets.filter(p => p.id !== excludeId && p.main?.length >= 40 && validateDeck(p.main, cards).length === 0);
+  if (!pool.length) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function launchSelectedMatch() {
+  if (deckChoice === 'saved') {
+    const info = getSavedDeckInfo();
+    if (!info || !info.valid) {
+      notice = info?.error || 'Bạn chưa lưu bộ bài hợp lệ.';
+      home();
+      return;
+    }
+    const opp = pickRandomPreset();
+    start(info.main, info.extra, info.name, null, opp);
+    return;
+  }
+  if (deckChoice === 'ygomaster') {
+    const mine = pickRandomPreset();
+    const opp = pickRandomPreset(mine?.id);
+    if (mine) {
+      start(mine.main, mine.extra, mine.name, null, opp);
+      return;
+    }
+  }
+  start(STARTER, [], 'Classic Starter');
 }
 
 function handleTransportEvent({ state, prevSnapshot, action, source, error }) {
@@ -393,7 +466,7 @@ function handleTransportEvent({ state, prevSnapshot, action, source, error }) {
   if (screen === 'duel') render();
 }
 
-function start(deck = STARTER, extraDeck = [], deckName = 'Classic Starter', customTransport = null) {
+function start(deck = STARTER, extraDeck = [], deckName = 'Classic Starter', customTransport = null, opponentPreset = null) {
   cleanupTransport();
   clearTimeout(fxTimer);
   selection = null;
@@ -405,7 +478,15 @@ function start(deck = STARTER, extraDeck = [], deckName = 'Classic Starter', cus
   screen = 'duel';
   transport = customTransport || new LocalBotAdapter({ cards, hasPendingFx: () => Boolean(fx) });
   unbindTransport = transport.subscribe(handleTransportEvent);
-  game = transport.start({ deck, extraDeck, deckName });
+  game = transport.start({
+    deck,
+    extraDeck,
+    deckName,
+    opponentDeck: opponentPreset?.main || STARTER,
+    opponentExtraDeck: opponentPreset?.extra || [],
+    opponentName: opponentPreset ? opponentPreset.name.replace(/\s*\(.*?\)\s*/g, '') : 'Shadow Duelist',
+    opponentDeckName: opponentPreset?.name || 'Classic Starter'
+  });
   render();
 }
 
@@ -414,10 +495,7 @@ function bindCommon() {
   app.querySelectorAll('[data-catalog]').forEach(el => el.onclick = openCatalog);
   app.querySelectorAll('[data-deck]').forEach(el => el.onclick = openDeckEditor);
   app.querySelectorAll('[data-guide]').forEach(el => el.onclick = guide);
-  app.querySelectorAll('[data-new]').forEach(el => el.onclick = () => {
-    const info = deckChoice === 'saved' ? getSavedDeckInfo() : null;
-    start(info?.valid ? info.main : STARTER, info?.valid ? info.extra : [], info?.valid ? info.name : 'Classic Starter');
-  });
+  app.querySelectorAll('[data-new]').forEach(el => el.onclick = launchSelectedMatch);
 }
 
 function guide() {
@@ -493,7 +571,7 @@ function canSummonSelected() {
   if (!selection || selection.kind !== 'hand' || game.active !== 0 || !['main1', 'main2'].includes(game.phase)) return false;
   const u = game.players[0].hand.find(x => x.uid === selection.uid);
   const c = u && cards[u.id];
-  return c?.type === 'Normal Monster' && !game.players[0].normalUsed && c.level >= 5;
+  return isMainMonster(c) && !game.players[0].normalUsed && (c.level || 4) >= 5;
 }
 
 function triggerFxFromDiff(prev, action) {
@@ -528,10 +606,13 @@ function triggerFxFromDiff(prev, action) {
 
   // Detect attack target
   if (action?.type === 'attack') {
-    nextFx.attacker = { p: game.active, i: action.from, id: prev.field[game.active][action.from]?.id };
+    const atkId = prev.field[game.active][action.from]?.id;
+    nextFx.attacker = { p: game.active, i: action.from, id: atkId, style: attackStyleFor(cards[atkId]) };
     nextFx.target = action.to != null ? { p: 1 - game.active, i: action.to } : { direct: 1 - game.active };
   } else if (nextFx.attacker) {
-    nextFx.attacker.id = prev.field[nextFx.attacker.p][nextFx.attacker.i]?.id;
+    const atkId = prev.field[nextFx.attacker.p][nextFx.attacker.i]?.id;
+    nextFx.attacker.id = atkId;
+    nextFx.attacker.style = attackStyleFor(cards[atkId]);
     const foe = 1 - nextFx.attacker.p;
     const destroyedFoe = nextFx.shattered.find(s => s.p === foe);
     if (destroyedFoe) {
@@ -542,17 +623,28 @@ function triggerFxFromDiff(prev, action) {
     }
   }
 
-  // Detect spell activation 3D cast & cut-in
+  // Detect spell activation 3D cast & cut-in (all YgoMaster Spells/Traps)
   const lastLog = game.log.slice(prev.logLen).find(l => l.includes('kích hoạt '));
   if (lastLog) {
-    const spellId = Object.keys(SPELLS).map(Number).find(id => lastLog.includes(cards[id]?.name));
-    if (spellId) {
-      const effect = SPELLS[spellId];
-      const caster = lastLog.startsWith('Bạn') ? 0 : 1;
+    const caster = lastLog.startsWith('Bạn') ? 0 : 1;
+    const activatedName = lastLog.split(' kích hoạt ')[1]?.replace(/\.$/, '');
+    const latestGrave = game.players[caster].grave.at(-1);
+    const latestField = game.players[caster].fieldSpell;
+    let spellId = null;
+    if (latestField && cards[latestField.id]?.name === activatedName) spellId = latestField.id;
+    else if (latestGrave && cards[latestGrave.id]?.name === activatedName) spellId = latestGrave.id;
+    else if (action?.uid && prev.stz[caster].concat(game.players[caster].grave).some(x => x?.id && cards[x.id]?.name === activatedName)) {
+      spellId = latestGrave?.id;
+    } else {
+      spellId = Object.keys(SPELLS).map(Number).find(id => cards[id]?.name === activatedName) || latestGrave?.id || latestField?.id;
+    }
+    if (spellId && cards[spellId]) {
+      const effect = resolveSpellEffect(cards[spellId]) || 'tactical';
       const vacated = prev.stz[caster].findIndex((u, idx) => u && !game.players[caster].stz[idx]);
       const slot = Number.isInteger(action?.stzSlot) ? action.stzSlot : (vacated >= 0 ? vacated : Math.max(0, prev.stz[caster].indexOf(null)));
       const foe = 1 - caster;
       const fissureHit = effect === 'fissure' ? nextFx.shattered.find(x => x.p === foe) : null;
+      const revived = effect === 'reborn' && nextFx.summon?.p === caster ? nextFx.summon : null;
       nextFx.spellCast = {
         p: caster,
         i: slot,
@@ -560,10 +652,24 @@ function triggerFxFromDiff(prev, action) {
         effect,
         target: fissureHit
           ? { p: foe, i: fissureHit.i }
-          : (effect === 'burn' ? { direct: foe } : (effect === 'heal' ? { self: caster } : { board: true }))
+          : (revived
+            ? { p: revived.p, i: revived.i }
+            : (effect === 'burn' || effect === 'backrow'
+              ? { direct: foe }
+              : (effect === 'heal' || effect === 'draw1' || effect === 'draw2' || effect === 'field' || effect === 'tactical'
+                ? { self: caster }
+                : { board: true })))
       };
-      nextFx.cutin = { kind: 'spell', id: spellId, name: cards[spellId].name, sub: spellShort[spellId] || 'KÍCH HOẠT PHÉP', attr: effect };
+      nextFx.cutin = { kind: 'spell', id: spellId, name: cards[spellId].name, sub: spellShort[spellId] || cards[spellId].type || 'KÍCH HOẠT PHÉP', attr: effect };
     }
+  }
+
+  const eff = nextFx.spellCast?.effect;
+  const killStyle = nextFx.attacker?.style
+    || (eff === 'fissure' ? 'earth' : eff === 'raigeki' ? 'thunder' : eff === 'darkhole' ? 'magic' : 'cleave');
+  for (const s of nextFx.shattered) {
+    s.style = killStyle;
+    s.fromSpell = Boolean(nextFx.spellCast && !nextFx.attacker);
   }
 
   const hasAny = nextFx.summon || nextFx.attacker || nextFx.target || nextFx.spellCast || nextFx.shattered.length || nextFx.lpDelta[0] || nextFx.lpDelta[1] || nextFx.cutin;
@@ -605,26 +711,40 @@ function runAttackFlight() {
   const atkId = fx.attacker.id;
   const spriteSrc = (atkId && holoCache.get(atkId)) || (atkId ? art(atkId) : '');
   const attr = atkId ? (cards[atkId]?.attribute || 'LIGHT') : 'LIGHT';
+  const style = fx.attacker.style || attackStyleFor(cards[atkId]);
+  const hitSvg = impactSvgs[style] || slashSvg;
 
   if (dist > 10) {
     const beam = document.createElement('div');
-    beam.className = `fx-beam attr-${attr.toLowerCase()}`;
+    beam.className = `fx-beam style-${style} attr-${attr.toLowerCase()}`;
     beam.style.cssText = `left:${ax}px;top:${ay}px;width:${dist}px;transform:translateY(-50%) rotate(${angle}deg)`;
+    if (style === 'thunder') {
+      beam.innerHTML = `<svg viewBox="0 0 240 40" preserveAspectRatio="none" class="lightning-arc"><polyline points="0,20 26,6 52,32 82,8 112,34 142,10 174,30 206,8 240,20" fill="none" stroke="#fff6a8" stroke-width="4.5" stroke-linejoin="round"/></svg>`;
+    }
     layer.append(beam);
   }
 
-  if (spriteSrc) {
+  const rangedStyles = new Set(['dragon', 'magic', 'thunder', 'water', 'fire', 'wind', 'earth']);
+  if (rangedStyles.has(style)) {
+    const proj = document.createElement('div');
+    proj.className = `fx-projectile style-${style}`;
+    proj.style.cssText = `left:${ax}px;top:${ay}px;--dx:${dx}px;--dy:${dy}px;`;
+    if (style === 'magic') proj.innerHTML = magicCircleSvg;
+    layer.append(proj);
+  }
+
+  if (spriteSrc && (style === 'blade' || style === 'cleave' || style === 'water' || style === 'dragon')) {
     const flyer = document.createElement('div');
-    flyer.className = `fx-flyer attr-${attr.toLowerCase()}`;
+    flyer.className = `fx-flyer style-${style} attr-${attr.toLowerCase()}`;
     flyer.style.cssText = `left:${ax}px;top:${ay}px;--dx:${dx}px;--dy:${dy}px;`;
     flyer.innerHTML = `<img src="${spriteSrc}" alt="">`;
     layer.append(flyer);
   }
 
   const impact = document.createElement('div');
-  impact.className = 'fx-impact';
+  impact.className = `fx-impact style-${style}`;
   impact.style.cssText = `left:${tx}px;top:${ty}px;`;
-  impact.innerHTML = `<span class="impact-ring"></span>${slashSvg}`;
+  impact.innerHTML = `<span class="impact-ring style-${style}"></span>${hitSvg}`;
   layer.append(impact);
 }
 
@@ -672,11 +792,17 @@ function runSpellCastFX() {
     vortex.style.cssText = `left:${tx}px;top:${ty}px;`;
     vortex.innerHTML = `<span class="vortex-ring r1"></span><span class="vortex-ring r2"></span><span class="vortex-core"></span>`;
     layer.append(vortex);
+  } else if (sc.effect === 'raigeki') {
+    const storm = document.createElement('div');
+    storm.className = 'fx-impact style-thunder';
+    storm.style.cssText = `left:${tx}px;top:${ty}px;width:190px;height:190px;`;
+    storm.innerHTML = `<span class="impact-ring style-thunder"></span>${impactSvgs.thunder}`;
+    layer.append(storm);
   } else if (sc.effect === 'fissure') {
     const rift = document.createElement('div');
     rift.className = 'fx-fissure-rift';
     rift.style.cssText = `left:${tx}px;top:${ty}px;`;
-    rift.innerHTML = `<span class="rift-crack"></span>${slashSvg}`;
+    rift.innerHTML = `<span class="rift-crack"></span>${impactSvgs.earth}`;
     layer.append(rift);
   } else if (sc.effect === 'burn') {
     const orb = document.createElement('div');
@@ -684,11 +810,17 @@ function runSpellCastFX() {
     orb.style.cssText = `left:${sx}px;top:${sy}px;--dx:${dx}px;--dy:${dy}px;`;
     layer.append(orb);
     const impact = document.createElement('div');
-    impact.className = 'fx-impact';
+    impact.className = 'fx-impact style-fire';
     impact.style.cssText = `left:${tx}px;top:${ty}px;`;
-    impact.innerHTML = `<span class="impact-ring"></span>${slashSvg}`;
+    impact.innerHTML = `<span class="impact-ring style-fire"></span>${impactSvgs.fire}`;
     layer.append(impact);
-  } else if (sc.effect === 'heal') {
+  } else if (sc.effect === 'backrow') {
+    const impact = document.createElement('div');
+    impact.className = 'fx-impact style-wind';
+    impact.style.cssText = `left:${tx}px;top:${ty}px;`;
+    impact.innerHTML = `<span class="impact-ring style-wind"></span>${impactSvgs.wind}`;
+    layer.append(impact);
+  } else {
     const pillar = document.createElement('div');
     pillar.className = 'fx-heal-pillar';
     pillar.style.cssText = `left:${tx}px;top:${ty}px;`;
@@ -720,6 +852,7 @@ function mmzSlot(u, p, i) {
   if (u) {
     const posCls = u.position === 'defense' ? 'defense' : '';
     const isHolo = !hidden;
+    const isLocalHolo = localArtIds.has(u.id);
     const holoSrc = isHolo ? (ensureHoloSprite(u.id) || art(u.id)) : '';
     inner += `
       <div class="zone-card ${isHolo ? 'has-holo' : ''} ${highLevel ? 'aura-high' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
@@ -729,7 +862,7 @@ function mmzSlot(u, p, i) {
         <div class="holo-projection ${highLevel ? 'boss-holo' : ''} ${u.position === 'defense' ? 'def-stance' : 'atk-stance'} ${isSummoned ? 'summoning' : ''}" ${c?.attribute ? `data-attr="${c.attribute}"` : ''}>
           ${highLevel ? `<span class="boss-circle-3d">${magicCircleSvg}</span>` : ''}
           <span class="holo-beam"></span>
-          <img class="holo-sprite" data-holo="${u.id}" src="${holoSrc}" alt="" draggable="false">
+          <img class="holo-sprite ${isLocalHolo ? '' : 'remote-holo'}" data-holo="${u.id}" src="${holoSrc}" alt="" draggable="false">
         </div>
       ` : ''}
       ${hidden
@@ -741,13 +874,23 @@ function mmzSlot(u, p, i) {
       }
       ${u.attacked ? '<span class="spent-tag">ĐÃ ĐÁNH</span>' : ''}
       ${isTribute ? '<span class="tribute-tag">HIẾN TẾ</span>' : ''}
-      ${isTarget ? `<div class="fx-slash">${slashSvg}</div>` : ''}
+      ${isTarget ? `<div class="fx-slash">${impactSvgs[fx?.attacker?.style] || slashSvg}</div>` : ''}
     `;
   } else if (shattered) {
-    inner += `
-      <div class="fx-shatter">${cardImage(shattered.id)}</div>
-      <div class="fx-slash">${slashSvg}</div>
-    `;
+    const sStyle = shattered.style || 'cleave';
+    const isSplit = sStyle === 'blade' || sStyle === 'cleave';
+    inner += isSplit
+      ? `
+        <div class="fx-shatter style-${sStyle}">
+          <span class="split-half l">${cardImage(shattered.id)}</span>
+          <span class="split-half r">${cardImage(shattered.id)}</span>
+        </div>
+        ${!shattered.fromSpell ? `<div class="fx-slash">${impactSvgs[sStyle] || slashSvg}</div>` : ''}
+      `
+      : `
+        <div class="fx-shatter style-${sStyle}">${cardImage(shattered.id)}</div>
+        ${!shattered.fromSpell ? `<div class="fx-slash">${impactSvgs[sStyle] || slashSvg}</div>` : ''}
+      `;
   } else {
     inner += `<span class="zone-tag">MMZ ${i + 1}</span>`;
   }
@@ -826,8 +969,8 @@ function auxZone(kind, p, count = 0, topCard = null) {
   }
   if (kind === 'field-spell') {
     return `
-      <div class="mat-aux field-zone ${p ? 'opp' : 'self'}" title="Field Spell Zone">
-        <span class="aux-tag">FIELD</span>
+      <div class="mat-aux field-zone ${p ? 'opp' : 'self'} ${topCard ? 'filled' : ''}" title="${topCard ? esc(cards[topCard.id]?.name || 'Field Spell') : 'Field Spell Zone'}">
+        ${topCard ? cardImage(topCard.id, 'gy-top') : '<span class="aux-tag">FIELD</span>'}
       </div>
     `;
   }
@@ -846,19 +989,20 @@ function handCardHTML(u, isDiscard) {
   const c = cards[u.id];
   const r = cardRarity(c);
   const rCls = r.toLowerCase();
-  const isSpell = c.type !== 'Normal Monster';
+  const isSpell = isSpellOrTrap(c);
   const isSelected = selection?.kind === 'hand' && selection.uid === u.uid;
   const canPlay = game.active === 0 && ['main1', 'main2'].includes(game.phase) && (isSpell || !game.players[0].normalUsed);
+  const lvLabel = isSpell ? (c.type.includes('Trap') ? 'BẪY' : 'PHÉP') : `★${c.level || 4}`;
 
   return `
     <button data-hand="${u.uid}" class="hand-card rarity-${rCls} ${isSpell ? 'is-spell' : 'is-monster'} ${isSelected ? 'selected' : ''} ${canPlay ? 'playable' : ''} ${isDiscard ? 'discard-pick' : ''}" aria-label="${esc(c.name)} (${r})">
       <div class="hc-top">
         <span class="rarity-pill ${rCls}">${r}</span>
-        <span class="hc-lv">${isSpell ? 'PHÉP' : `★${c.level}`}</span>
+        <span class="hc-lv">${lvLabel}</span>
       </div>
       <div class="hc-art">${cardImage(u.id)}</div>
       <div class="hc-foot">
-        ${isSpell ? `<b>PHÉP</b>` : `<b>${c.atk}</b><span>/${c.def}</span>`}
+        ${isSpell ? `<b>${c.type.includes('Trap') ? 'BẪY' : 'PHÉP'}</b>` : `<b>${c.atk ?? 0}</b><span>/${c.def ?? 0}</span>`}
       </div>
       ${isDiscard ? '<span class="discard-tag">BỎ</span>' : ''}
     </button>
@@ -886,14 +1030,14 @@ function getSelectedData() {
   const c = cards[u.id];
   const main = ['main1', 'main2'].includes(game.phase);
   const myTurn = game.active === 0;
-  const isSpell = c.type !== 'Normal Monster';
+  const isSpell = isSpellOrTrap(c);
   const isMySet = (selection.kind === 'field' && selection.p === 0 && u.position === 'set')
     || (selection.kind === 'stz' && selection.p === 0 && u.faceDown);
 
   let actions = '';
   if (selection.kind === 'hand' && myTurn && main) {
     if (!isSpell) {
-      const cost = c.level >= 7 ? 2 : c.level >= 5 ? 1 : 0;
+      const cost = (c.level || 4) >= 7 ? 2 : (c.level || 4) >= 5 ? 1 : 0;
       const missing = cost > 0 && tributes.length !== cost;
       const fullNoTribute = cost === 0 && !game.players[0].field.includes(null);
       const disabled = game.players[0].normalUsed || missing || fullNoTribute;
@@ -1060,7 +1204,7 @@ function fxOverlayHTML() {
   }).join('');
 
   const directSlash = fx.target?.direct != null
-    ? `<div class="fx-direct-slash ${fx.target.direct === 0 ? 'p0' : 'p1'}">${slashSvg}</div>`
+    ? `<div class="fx-direct-slash ${fx.target.direct === 0 ? 'p0' : 'p1'}">${impactSvgs[fx?.attacker?.style] || slashSvg}</div>`
     : '';
 
   const cutin = fx.cutin
@@ -1172,7 +1316,7 @@ function renderH5() {
 
             ${auxZone('grave', 1, cpu.grave.length, cpu.grave.at(-1))}
             ${cpuOrder.map(i => mmzSlot(cpu.field[i], 1, i)).join('')}
-            ${auxZone('field-spell', 1)}
+            ${auxZone('field-spell', 1, 0, cpu.fieldSpell)}
 
             <div class="emz-spacer side-l"><span>OPP</span></div>
             <div class="emz-spacer"></div>
@@ -1186,7 +1330,7 @@ function renderH5() {
             <div class="emz-spacer"></div>
             <div class="emz-spacer side-r"><span>YOU</span></div>
 
-            ${auxZone('field-spell', 0)}
+            ${auxZone('field-spell', 0, 0, me.fieldSpell)}
             ${playerOrder.map(i => mmzSlot(me.field[i], 0, i)).join('')}
             ${auxZone('grave', 0, me.grave.length, me.grave.at(-1))}
 
@@ -1327,7 +1471,7 @@ function renderWCS() {
 
           <div class="wcs-mat">
             ${auxZone('extra-deck', 0, meExtraCount)}
-            ${auxZone('field-spell', 0)}
+            ${auxZone('field-spell', 0, 0, me.fieldSpell)}
             <div class="wcs-center-brand"><small>WCS</small><b>DUEL</b></div>
             ${auxZone('grave', 1, cpu.grave.length, cpu.grave.at(-1))}
             ${auxZone('main-deck', 1, oppDeckCount)}
@@ -1359,7 +1503,7 @@ function renderWCS() {
             ${auxZone('main-deck', 0, meDeckCount)}
             ${auxZone('grave', 0, me.grave.length, me.grave.at(-1))}
             <div class="wcs-center-brand"><small>MASTER</small><b>RULE</b></div>
-            ${auxZone('field-spell', 1)}
+            ${auxZone('field-spell', 1, 0, cpu.fieldSpell)}
             ${auxZone('extra-deck', 1, oppExtraCount)}
           </div>
 
@@ -1481,10 +1625,7 @@ function bindDuelEvents() {
     });
   });
 
-  app.querySelector('[data-rematch]')?.addEventListener('click', () => {
-    const info = deckChoice === 'saved' ? getSavedDeckInfo() : null;
-    start(info?.valid ? info.main : STARTER, info?.valid ? info.extra : [], info?.valid ? info.name : 'Classic Starter');
-  });
+  app.querySelector('[data-rematch]')?.addEventListener('click', launchSelectedMatch);
 
   app.querySelectorAll('[data-hand]').forEach(b => {
     b.onclick = () => {
@@ -1610,10 +1751,16 @@ window.addEventListener('yugioh-deck-updated', () => {
 
 app.innerHTML = `<div class="loading"><div class="magic-ring"></div><span>✦</span><h1>DUEL ARENA</h1></div>`;
 try {
-  const r = await fetch('/cards-data.json');
-  if (!r.ok) throw Error('Không tải được dữ liệu bài.');
-  const data = await r.json();
+  const [catRes, preRes, manRes] = await Promise.all([
+    fetch('/catalog-data.json'),
+    fetch('/preset-decks.json').catch(() => null),
+    fetch('/cards-manifest.json').catch(() => null)
+  ]);
+  if (!catRes.ok) throw Error('Không tải được dữ liệu bài.');
+  const data = await catRes.json();
   cards = Object.fromEntries(data.map(c => [c.id, c]));
+  if (preRes?.ok) presets = await preRes.json();
+  if (manRes?.ok) localArtIds = new Set(await manRes.json());
   home();
 } catch (e) {
   app.innerHTML = `<div class="loading"><h1>Lỗi tải dữ liệu</h1><p>${esc(e.message)}</p><button class="btn-battle" onclick="location.reload()">Thử lại</button></div>`;

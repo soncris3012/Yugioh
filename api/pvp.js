@@ -269,24 +269,31 @@ export function createPvpHandler({
 
     if (op === 'set_ready') {
       const code = String(body.roomId || '').trim().toUpperCase();
-      const ctx = await rpc('ygo_rpc_room_read', { p_secret: serverSecret, p_room_code: code || null });
-      const room = ctx.room;
-      if (!room || room.status !== 'waiting') throw new Error('Phòng không ở trạng thái chờ.');
-      const players = [...(room.players_json || [])];
-      const idx = players.findIndex(p => p.userId === ctx.callerId);
-      if (idx < 0) throw new Error('Bạn không thuộc phòng này.');
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const ctx = await rpc('ygo_rpc_room_read', { p_secret: serverSecret, p_room_code: code || null });
+        const room = ctx.room;
+        if (!room || room.status !== 'waiting') throw new Error('Phòng không ở trạng thái chờ.');
+        const players = [...(room.players_json || [])];
+        const idx = players.findIndex(p => p.userId === ctx.callerId);
+        if (idx < 0) throw new Error('Bạn không thuộc phòng này.');
 
-      const updatedDeck = body.deck ? sanitizeDeck(body.deck, cards) : players[idx].deck;
-      players[idx] = { ...players[idx], ready: Boolean(body.ready), deck: updatedDeck };
+        const updatedDeck = body.deck ? sanitizeDeck(body.deck, cards) : players[idx].deck;
+        players[idx] = { ...players[idx], ready: Boolean(body.ready), deck: updatedDeck };
 
-      const updated = await rpc('ygo_rpc_room_write', {
-        p_secret: serverSecret,
-        p_room_code: room.code,
-        p_expected_version: room.version,
-        p_op: 'update',
-        p_room: { players_json: players }
-      });
-      return jsonOk({ room: serializeRoom(updated) });
+        try {
+          const updated = await rpc('ygo_rpc_room_write', {
+            p_secret: serverSecret,
+            p_room_code: room.code,
+            p_expected_version: room.version,
+            p_op: 'update',
+            p_room: { players_json: players }
+          });
+          return jsonOk({ room: serializeRoom(updated) });
+        } catch (err) {
+          if (attempt === 0 && /VERSION_CONFLICT/i.test(err?.message || '')) continue;
+          throw err;
+        }
+      }
     }
 
     if (op === 'start_match') {

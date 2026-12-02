@@ -67,10 +67,14 @@ export async function signUpAccount({ email, password, username }) {
   if (!sb) throw new Error('Hệ thống tài khoản chưa sẵn sàng. Vui lòng thử lại sau.');
   const cleanName = String(username || '').trim().slice(0, 24);
   if (cleanName.length < 2) throw new Error('Tên Duelist phải dài từ 2–24 ký tự.');
+  const redirectOrigin = typeof window !== 'undefined' ? window.location?.origin : undefined;
   const { data, error } = await sb.auth.signUp({
     email: String(email || '').trim(),
     password,
-    options: { data: { username: cleanName } }
+    options: {
+      data: { username: cleanName },
+      ...(redirectOrigin ? { emailRedirectTo: redirectOrigin } : {})
+    }
   });
   if (error) throw new Error(translateAuthError(error.message));
   return data;
@@ -95,31 +99,47 @@ export async function signOutAccount() {
 
 function translateAuthError(msg = '') {
   if (/Invalid login credentials/i.test(msg)) return 'Email hoặc mật khẩu chưa đúng.';
-  if (/Email not confirmed/i.test(msg)) return 'Email chưa được xác nhận. Vui lòng kiểm tra hộp thư để kích hoạt tài khoản.';
+  if (/Email not confirmed/i.test(msg)) return 'Email chưa được xác nhận. Vui lòng kiểm tra hộp thư (hoặc tắt Confirm email trong Supabase Dashboard).';
   if (/User already registered/i.test(msg)) return 'Email này đã được đăng ký.';
   if (/Password should be at least/i.test(msg)) return 'Mật khẩu cần tối thiểu 6 ký tự.';
+  if (/rate limit|too many requests|only request this after/i.test(msg)) return 'Gửi email xác nhận quá nhanh. Vui lòng đợi ít phút hoặc tắt Confirm email trong Supabase.';
+  if (/Error sending confirmation email/i.test(msg)) return 'Máy chủ chưa gửi được email xác nhận. Hãy tắt Confirm email trong Supabase Authentication -> Email để đăng ký vào chơi ngay.';
+  if (/Unable to validate email address|invalid format/i.test(msg)) return 'Địa chỉ email không hợp lệ.';
   return msg || 'Không thể xác thực tài khoản.';
 }
 
 export async function fetchMyProfile(user) {
   const sb = await getSupabaseClient();
   if (!sb || !user?.id) return null;
+  const cols = 'id, username, avatar_url, elo, wins, losses, created_at';
   const { data, error } = await sb
     .from('ygo_profiles')
-    .select('id, username, avatar_url, elo, wins, losses, created_at')
+    .select(cols)
     .eq('id', user.id)
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (data) return data;
 
-  const fallbackName = String(user.user_metadata?.username || user.email?.split('@')[0] || 'Duelist').trim().slice(0, 24);
-  const { data: created, error: insErr } = await sb
+  const rawBase = String(user.user_metadata?.username || user.email?.split('@')[0] || 'Duelist').trim().slice(0, 24);
+  const baseName = rawBase.length >= 2 ? rawBase : 'Duelist';
+  const attempt = await sb
     .from('ygo_profiles')
-    .upsert({ id: user.id, username: fallbackName }, { onConflict: 'id' })
-    .select('id, username, avatar_url, elo, wins, losses, created_at')
+    .upsert({ id: user.id, username: baseName }, { onConflict: 'id' })
+    .select(cols)
     .single();
-  if (insErr) throw new Error(insErr.message);
-  return created;
+  if (!attempt.error) return attempt.data;
+
+  if (attempt.error.code === '23505' || /duplicate|unique/i.test(attempt.error.message)) {
+    const uniqueName = `${baseName.slice(0, 18)}_${String(user.id).replace(/-/g, '').slice(0, 5)}`;
+    const retry = await sb
+      .from('ygo_profiles')
+      .upsert({ id: user.id, username: uniqueName }, { onConflict: 'id' })
+      .select(cols)
+      .single();
+    if (!retry.error) return retry.data;
+    throw new Error(retry.error.message);
+  }
+  throw new Error(attempt.error.message);
 }
 
 export async function updateMyUsername(userId, username) {

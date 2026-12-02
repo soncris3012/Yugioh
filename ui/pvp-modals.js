@@ -8,6 +8,7 @@ import {
   fetchLeaderboard,
   fetchMatchHistory,
   fetchMyProfile,
+  getCurrentSession,
   listMyCloudDecks,
   signInAccount,
   signOutAccount,
@@ -239,6 +240,9 @@ export async function openAuthModal({
     });
   }
 
+  if (!session?.user) {
+    session = await getCurrentSession().catch(() => session);
+  }
   if (session?.user) await renderSignedIn('profile');
   else await renderSignedOut('login');
 }
@@ -252,6 +256,12 @@ export async function openPvpLobbyModal({
   onOpenAuth
 } = {}) {
   await loadRuntimeDefaults();
+  if (!session?.access_token) {
+    session = await getCurrentSession().catch(() => session);
+  }
+  if (session?.user && !profile) {
+    profile = await fetchMyProfile(session.user).catch(() => null);
+  }
   const { root, body } = createOverlay('Sảnh Đấu PvP Online');
 
   let tab = 'private'; // 'private' | 'ranked'
@@ -288,12 +298,14 @@ export async function openPvpLobbyModal({
     if (adapter?.connected) return adapter;
     await loadRuntimeDefaults();
     const latestCfg = getCloudConfig();
-    const token = session?.access_token || '';
+    const liveSession = (await getCurrentSession().catch(() => null)) || session;
+    if (liveSession) session = liveSession;
+    const token = liveSession?.access_token || '';
     if (!token) {
       throw new Error('Vui lòng đăng nhập tài khoản Duelist để đấu PvP.');
     }
     const userMeta = {
-      username: profile?.username || session?.user?.email?.split('@')[0] || 'Duelist',
+      username: profile?.username || liveSession?.user?.email?.split('@')[0] || 'Duelist',
       elo: profile?.elo ?? 1000
     };
 

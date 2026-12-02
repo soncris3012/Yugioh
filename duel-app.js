@@ -200,28 +200,31 @@ const CARD_COMBAT_STYLE = {
 };
 
 const RACE_STYLE_MAP = {
-  8192: 'dragon',
-  2: 'magic',
-  1048576: 'magic',
-  4096: 'thunder',
-  8: 'thunder',
+  dragon: 'dragon', wyrm: 'dragon', 'divine-beast': 'dragon', 'creator god': 'dragon',
+  spellcaster: 'magic', psychic: 'magic', illusion: 'magic', zombie: 'magic',
+  thunder: 'thunder', fiend: 'thunder', cyberse: 'thunder',
+  warrior: 'blade',
+  'beast-warrior': 'cleave', beast: 'cleave', dinosaur: 'cleave', reptile: 'cleave', machine: 'cleave',
+  fish: 'water', aqua: 'water', 'sea serpent': 'water',
+  rock: 'earth', insect: 'earth',
+  pyro: 'fire',
+  'winged beast': 'wind', fairy: 'wind', plant: 'wind',
+  8192: 'dragon', 8388608: 'dragon', 2097152: 'dragon', 4194304: 'dragon',
+  2: 'magic', 1048576: 'magic', 33554432: 'magic', 16: 'magic',
+  4096: 'thunder', 8: 'thunder', 16777216: 'thunder',
   1: 'blade',
-  32768: 'cleave',
-  16384: 'cleave',
-  65536: 'cleave',
-  131072: 'water',
-  64: 'water',
-  262144: 'water',
-  256: 'earth',
+  32768: 'cleave', 16384: 'cleave', 65536: 'cleave', 524288: 'cleave', 32: 'cleave',
+  131072: 'water', 64: 'water', 262144: 'water',
+  256: 'earth', 2048: 'earth',
   128: 'fire',
-  512: 'wind',
-  4: 'wind'
+  512: 'wind', 4: 'wind', 1024: 'wind'
 };
 
 function attackStyleFor(card) {
   if (!card) return 'cleave';
   if (CARD_COMBAT_STYLE[card.id]) return CARD_COMBAT_STYLE[card.id];
-  const raceStyle = RACE_STYLE_MAP[Number(card.race)];
+  const raceKey = String(card.race ?? '').trim().toLowerCase();
+  const raceStyle = RACE_STYLE_MAP[raceKey];
   if (raceStyle) return raceStyle;
   return { LIGHT: 'dragon', DARK: 'magic', WATER: 'water', FIRE: 'fire', EARTH: 'earth', WIND: 'wind' }[card.attribute] || 'cleave';
 }

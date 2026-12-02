@@ -3,6 +3,7 @@ import { cardRarity, isMainMonster, isSpellOrTrap, isExtraMonster } from './duel
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const races = { 1: 'Warrior', 2: 'Spellcaster', 4: 'Fairy', 8: 'Fiend', 16: 'Zombie', 32: 'Machine', 64: 'Aqua', 128: 'Pyro', 256: 'Rock', 512: 'Winged Beast', 1024: 'Plant', 2048: 'Insect', 4096: 'Thunder', 8192: 'Dragon', 16384: 'Beast', 32768: 'Beast-Warrior', 65536: 'Dinosaur', 131072: 'Fish', 262144: 'Sea Serpent', 524288: 'Reptile', 1048576: 'Psychic', 2097152: 'Divine-Beast', 8388608: 'Wyrm', 16777216: 'Cyberse', 33554432: 'Illusion' };
 const banText = b => b === 0 ? ' · CẤM (0)' : b === 1 ? ' · GIỚI HẠN (1)' : b === 2 ? ' · BÁN GIỚI HẠN (2)' : '';
+const craftText = c => c.craft === 0 ? ' · Non-Craft Promo' : '';
 const effects = {
   84257639: 'Hồi 1000 LP cho bạn.',
   19523799: 'Gây 800 sát thương cho đối thủ.',
@@ -31,8 +32,20 @@ export async function openCatalog() {
         <select id="catalog-kind" aria-label="Loại bài">
           <option value="">Tất cả loại</option>
           <option>Monster</option>
+          <option>Fusion</option>
+          <option>Synchro</option>
+          <option>Xyz</option>
+          <option>Link</option>
+          <option>Ritual</option>
           <option>Spell</option>
           <option>Trap</option>
+        </select>
+        <select id="catalog-rarity" aria-label="Độ hiếm">
+          <option value="">Độ hiếm</option>
+          <option>UR</option>
+          <option>SR</option>
+          <option>R</option>
+          <option>N</option>
         </select>
         <span id="catalog-total">Đang tải…</span>
       </div>
@@ -70,7 +83,7 @@ export async function openCatalog() {
     q('#catalog-detail').innerHTML = `
       <img src="${image(c)}" alt="${escapeHTML(c.name)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/card-back.webp';}">
       <div class="catalog-badge-row">
-        <small><span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id} · ${kind}${banText(c.ban)}</small>
+        <small><span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id} · ${kind}${banText(c.ban)}${craftText(c)}</small>
         <span class="${active ? 'catalog-playable' : 'catalog-unavailable'}">${active ? 'Dùng trong Deck' : 'Tra cứu'}</span>
       </div>
       <h3>${escapeHTML(c.name)}</h3>
@@ -96,13 +109,19 @@ export async function openCatalog() {
   function filter() {
     const term = q('#catalog-search').value.trim().toLocaleLowerCase();
     const kind = q('#catalog-kind').value;
-    matches = all.filter(c => (!term || String(c.id) === term || c.name.toLocaleLowerCase().includes(term) || (c.archetype || '').toLocaleLowerCase().includes(term)) && (!kind || c.type.includes(kind)));
+    const rar = q('#catalog-rarity').value;
+    matches = all.filter(c =>
+      (!term || String(c.id) === term || c.name.toLocaleLowerCase().includes(term) || (c.archetype || '').toLocaleLowerCase().includes(term) || (c.race || '').toLocaleLowerCase().includes(term))
+      && (!kind || (kind === 'Xyz' ? /Xyz/i.test(c.type) : c.type.includes(kind)))
+      && (!rar || cardRarity(c) === rar)
+    );
     page = 0;
     render();
   }
 
   q('#catalog-search').oninput = filter;
   q('#catalog-kind').onchange = filter;
+  q('#catalog-rarity').onchange = filter;
   q('#catalog-prev').onclick = () => { page--; render(); };
   q('#catalog-next').onclick = () => { page++; render(); };
   q('#catalog-list').onclick = e => { const b = e.target.closest('[data-id]'); if (b) show(all.find(c => c.id === Number(b.dataset.id))); };

@@ -122,7 +122,7 @@ export async function openDeckEditor() {
   function show(c) {
     const r = cardRarity(c);
     q('#preview-name').textContent = c.name;
-    q('#preview-id').innerHTML = `<span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id}${banLabel(c.ban)}`;
+    q('#preview-id').innerHTML = `<span class="rarity-pill ${r.toLowerCase()}">${r}</span> #${c.id}${banLabel(c.ban)}${c.craft === 0 ? ' · Non-Craft Promo' : ''}`;
     q('#preview-meta').textContent = [c.type, c.archetype, c.attribute, races[c.race] || c.race, c.level ? '★ ' + c.level : '', c.atk != null ? `ATK ${c.atk} / DEF ${c.def ?? '—'}` : ''].filter(Boolean).join(' · ');
     q('#preview-text').textContent = (spellEffects[c.id] ? `${spellEffects[c.id]}\n\n` : '') + (c.desc || '');
     q('.preview-art').innerHTML = `<img src="${artUrl(c.id)}" alt="${escapeHTML(c.name)}" onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/card-back.webp';}">`;
@@ -135,7 +135,7 @@ export async function openDeckEditor() {
     const attr = q('#deck-attr').value;
     const rar = q('#deck-rarity').value;
     const matches = cards.filter(c => {
-      if (term && String(c.id) !== term && !c.name.toLowerCase().includes(term) && !(c.archetype || '').toLowerCase().includes(term)) return false;
+      if (term && String(c.id) !== term && !c.name.toLowerCase().includes(term) && !(c.archetype || '').toLowerCase().includes(term) && !(c.race || '').toLowerCase().includes(term)) return false;
       if (type === 'Extra') { if (!extra(c)) return false; }
       else if (type && !c.type.includes(type)) return false;
       if (attr && c.attribute !== attr) return false;
@@ -238,7 +238,12 @@ export async function openDeckEditor() {
     byId = new Map(cards.map(c => [c.id, c]));
     if (preRes?.ok) {
       presets = await preRes.json();
-      q('#deck-preset').innerHTML = `<option value="">Nạp bộ YgoMaster (${presets.length})</option>` + presets.map(p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} (${p.main.length}+${p.extra.length})</option>`).join('');
+      const sds = presets.filter(p => p.source === 'StructureDeck' || p.id.startsWith('sd-'));
+      const solos = presets.filter(p => !sds.includes(p));
+      const opt = p => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)} (${p.main.length}+${p.extra.length})</option>`;
+      q('#deck-preset').innerHTML = `<option value="">Nạp bộ YgoMaster (${presets.length})</option>`
+        + (sds.length ? `<optgroup label="Structure Decks (${sds.length})">${sds.map(opt).join('')}</optgroup>` : '')
+        + (solos.length ? `<optgroup label="Solo Gate Decks (${solos.length})">${solos.map(opt).join('')}</optgroup>` : '');
     }
     if (manRes?.ok) localArt = new Set(await manRes.json());
     renderDeck();

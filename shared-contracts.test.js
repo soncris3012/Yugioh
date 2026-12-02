@@ -114,7 +114,7 @@ test('all YgoMaster preset decks validate against full catalog-data and support 
   const allCards = Object.fromEntries(cat.map(c => [c.id, c]));
 
   assert.ok(cat.length >= 14000, `expected >= 14000 catalog cards, got ${cat.length}`);
-  assert.ok(presets.length >= 45, `expected >= 45 preset decks, got ${presets.length}`);
+  assert.ok(presets.length >= 450, `expected >= 450 preset decks, got ${presets.length}`);
   assert.equal(allCards[89631139]?.race, 'Dragon');
   assert.equal(allCards[46986414]?.race, 'Spellcaster');
 

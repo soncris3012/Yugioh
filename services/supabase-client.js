@@ -97,7 +97,7 @@ export async function signOutAccount() {
   await sb.auth.signOut();
 }
 
-function translateAuthError(msg = '') {
+export function translateAuthError(msg = '') {
   if (/Invalid login credentials/i.test(msg)) return 'Email hoặc mật khẩu chưa đúng.';
   if (/Email not confirmed/i.test(msg)) return 'Email chưa được xác nhận. Vui lòng kiểm tra hộp thư (hoặc tắt Confirm email trong Supabase Dashboard).';
   if (/User already registered/i.test(msg)) return 'Email này đã được đăng ký.';
@@ -108,8 +108,8 @@ function translateAuthError(msg = '') {
   return msg || 'Không thể xác thực tài khoản.';
 }
 
-export async function fetchMyProfile(user) {
-  const sb = await getSupabaseClient();
+/** Load or lazily create the player's ygo_profiles row with unique username collision retry. */
+export async function ensureUserProfileRecord(sb, user) {
   if (!sb || !user?.id) return null;
   const cols = 'id, username, avatar_url, elo, wins, losses, created_at';
   const { data, error } = await sb
@@ -140,6 +140,11 @@ export async function fetchMyProfile(user) {
     throw new Error(retry.error.message);
   }
   throw new Error(attempt.error.message);
+}
+
+export async function fetchMyProfile(user) {
+  const sb = await getSupabaseClient();
+  return ensureUserProfileRecord(sb, user);
 }
 
 export async function updateMyUsername(userId, username) {

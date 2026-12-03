@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { MONSTERS, SPELLS, createDuel, act, cpuStep, validateFullDeck, cardRarity, resolveSpellEffect, isMainMonster } from './duel-core.js';
+import { MONSTERS, SPELLS, STARTER, createDuel, act, cpuStep, validateFullDeck, sanitizeDeckPayload, cardRarity, resolveSpellEffect, isMainMonster } from './duel-core.js';
+import { createSupabaseBackend } from './server/supabase-admin.js';
 import {
   ACTION_TYPES,
   CLIENT_TO_SERVER_EVENTS,
@@ -149,4 +150,23 @@ test('all YgoMaster preset decks validate against full catalog-data and support 
     }
   }
   assert.notEqual(s.winner, null);
+});
+
+test('sanitizeDeckPayload and createSupabaseBackend handle valid decks, fallbacks, and dev auth', async () => {
+  const invalidFallback = sanitizeDeckPayload({ main: [1, 2, 3], name: 'Too Short' }, cards);
+  assert.equal(invalidFallback.name, 'Khởi đầu');
+  assert.equal(invalidFallback.main.length, STARTER.length);
+
+  const valid = sanitizeDeckPayload({ deck_name: 'My Blue Deck', main: [...STARTER], extra: [89631139], side: [] }, cards);
+  assert.equal(valid.name, 'My Blue Deck');
+  assert.equal(valid.extra.length, 1);
+
+  const backend = createSupabaseBackend({ allowDevGuestAuth: true, supabaseUrl: '', serviceRoleKey: '', publishableKey: '', cards });
+  assert.equal(backend.hasSupabaseAuth, false);
+  const resolved = await backend.resolveUser('dev:guest1:KaibaTest', { deck: { name: 'Dev', main: [...STARTER] } });
+  assert.equal(resolved.username, 'KaibaTest');
+  assert.equal(resolved.isGuest, true);
+  assert.equal(resolved.deck.name, 'Dev');
+
+  await assert.rejects(() => backend.resolveUser(''), /chưa cấu hình|JWT/);
 });

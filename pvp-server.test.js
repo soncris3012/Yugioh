@@ -437,3 +437,128 @@ test('Serverless /api/pvp + SupabasePvpAdapter handle health check, Auth guard, 
     p3.destroy();
   }
 });
+
+test('Serverless /api/pvp retries room creation collisions, retries set_ready conflicts, and localizes game_action VERSION_CONFLICT', async () => {
+  const secret = 'test-pvp-secret';
+  let createCalls = 0;
+  let readyWrites = 0;
+  let forceGameActionConflict = false;
+  let roomVersion = 1;
+  let roomStatus = 'active';
+  const baseRoom = {
+    code: 'ROOM22',
+    mode: MATCH_MODES.PRIVATE,
+    status: 'waiting',
+    player1_id: 'u1',
+    player2_id: 'u2',
+    players_json: [
+      { userId: 'u1', username: 'A', elo: 1000, wins: 0, losses: 0, deck: { name: 'D1', main: [], extra: [] }, ready: false },
+      { userId: 'u2', username: 'B', elo: 1000, wins: 0, losses: 0, deck: { name: 'D2', main: [], extra: [] }, ready: false }
+    ],
+    game_json: { turn: 1, active: 0, phase: 'main1', winner: null, log: [], players: [{ lp: 8000, hand: [], deck: [], grave: [], field: Array(5).fill(null), stz: Array(5).fill(null), emz: Array(2).fill(null), extra: [] }, { lp: 8000, hand: [], deck: [], grave: [], field: Array(5).fill(null), stz: Array(5).fill(null), emz: Array(2).fill(null), extra: [] }] },
+    meta_json: [{ id: 'u1', name: 'A' }, { id: 'u2', name: 'B' }],
+    view1_json: null,
+    view2_json: null,
+    version: 1
+  };
+
+  const handler = createPvpHandler({
+    envOverride: () => ({ supabaseUrl: 'https://mock.supabase.co', supabaseKey: 'pk', serverSecret: secret }),
+    createSupabase: () => ({
+      async rpc(fn, args) {
+        if (fn === 'ygo_rpc_room_read') {
+          return {
+            data: {
+              callerId: 'u1',
+              profile: { id: 'u1', username: 'A', elo: 1000, wins: 0, losses: 0 },
+              activeDeck: null,
+              room: { ...JSON.parse(JSON.stringify(baseRoom)), status: roomStatus, version: roomVersion }
+            },
+            error: null
+          };
+        }
+        if (fn === 'ygo_rpc_room_write') {
+          if (args.p_op === 'delete') return { data: { deleted: true }, error: null };
+          if (args.p_op === 'create') {
+            createCalls += 1;
+            if (createCalls === 1) return { data: null, error: { message: 'duplicate key value violates unique constraint (23505)' } };
+            return { data: { ...JSON.parse(JSON.stringify(baseRoom)), code: args.p_room_code }, error: null };
+          }
+          if (args.p_op === 'update') {
+            if (forceGameActionConflict) return { data: null, error: { message: 'VERSION_CONFLICT' } };
+            readyWrites += 1;
+            if (readyWrites === 1) return { data: null, error: { message: 'VERSION_CONFLICT' } };
+            return {
+              data: { ...JSON.parse(JSON.stringify(baseRoom)), players_json: args.p_room.players_json, version: roomVersion + 1 },
+              error: null
+            };
+          }
+        }
+        return { data: null, error: { message: `Unknown ${fn}` } };
+      }
+    })
+  });
+
+  async function callOp(body) {
+    const req = { method: 'POST', headers: { authorization: 'Bearer jwt:u1' }, body };
+    const state = { statusCode: 200, body: '' };
+    await handler(req, { set statusCode(v) { state.statusCode = v; }, setHeader() {}, end(s) { state.body += s; } });
+    return { status: state.statusCode, json: JSON.parse(state.body) };
+  }
+
+  const created = await (() => {
+    roomStatus = 'waiting';
+    return callOp({ op: 'create_room' });
+  })();
+  assert.equal(created.status, 200);
+  assert.equal(createCalls, 2);
+
+  const readyRes = await callOp({ op: 'set_ready', roomId: 'ROOM22', ready: true });
+  assert.equal(readyRes.status, 200);
+  assert.equal(readyWrites, 2);
+  assert.equal(readyRes.json.data.room.players[0].ready, true);
+
+  roomStatus = 'active';
+  forceGameActionConflict = true;
+  const activeConflict = await callOp({ op: 'game_action', roomId: 'ROOM22', action: { type: 'surrender' } });
+  assert.equal(activeConflict.status, 400);
+  assert.match(activeConflict.json.error, /vừa cập nhật/);
+});
+
+test('Serverless /api/pvp localizes ended room on VERSION_CONFLICT', async () => {
+  let reads = 0;
+  const handler = createPvpHandler({
+    envOverride: () => ({ supabaseUrl: 'https://mock.supabase.co', supabaseKey: 'pk', serverSecret: 's' }),
+    createSupabase: () => ({
+      async rpc(fn) {
+        if (fn === 'ygo_rpc_room_read') {
+          reads += 1;
+          return {
+            data: {
+              callerId: 'u1',
+              profile: { id: 'u1', username: 'A', elo: 1000, wins: 0, losses: 0 },
+              room: {
+                code: 'END123',
+                mode: MATCH_MODES.PRIVATE,
+                status: reads === 1 ? 'active' : 'ended',
+                player1_id: 'u1',
+                player2_id: 'u2',
+                players_json: [{ userId: 'u1', elo: 1000 }, { userId: 'u2', elo: 1000 }],
+                game_json: { turn: 1, active: 0, phase: 'main1', winner: null, log: [], players: [{ lp: 8000, hand: [], deck: [], grave: [], field: Array(5).fill(null), stz: Array(5).fill(null), emz: Array(2).fill(null), extra: [] }, { lp: 8000, hand: [], deck: [], grave: [], field: Array(5).fill(null), stz: Array(5).fill(null), emz: Array(2).fill(null), extra: [] }] },
+                meta_json: [{ id: 'u1', name: 'A' }, { id: 'u2', name: 'B' }],
+                version: 1
+              }
+            },
+            error: null
+          };
+        }
+        return { data: null, error: { message: 'VERSION_CONFLICT' } };
+      }
+    })
+  });
+  const req = { method: 'POST', headers: { authorization: 'Bearer jwt:u1' }, body: { op: 'game_action', roomId: 'END123', action: { type: 'surrender' } } };
+  const state = { statusCode: 200, body: '' };
+  await handler(req, { set statusCode(v) { state.statusCode = v; }, setHeader() {}, end(s) { state.body += s; } });
+  assert.equal(state.statusCode, 400);
+  assert.match(JSON.parse(state.body).error, /đã kết thúc/);
+});

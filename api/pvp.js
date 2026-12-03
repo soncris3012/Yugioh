@@ -127,6 +127,42 @@ function buildFinalization(room, game, reason) {
   };
 }
 
+/** Build shared match-end room patch & finalization payload so action/timeout/leave stay consistent. */
+function buildEndedRoomUpdate(room, game, reason) {
+  const fin = buildFinalization(room, game, reason);
+  return {
+    roomPatch: {
+      status: 'ended',
+      game_json: leanGameState(game),
+      view1_json: sanitizeStateForPlayer(game, 0, room.meta_json),
+      view2_json: sanitizeStateForPlayer(game, 1, room.meta_json),
+      turn_deadline: null,
+      result_json: fin.resultJson
+    },
+    finalizePayload: fin.finalizePayload
+  };
+}
+
+/** Retry room creation cleanly on rare 6-char code collisions. */
+async function createRoomWithRetry(rpc, serverSecret, pRoom, maxAttempts = 3) {
+  let lastErr = null;
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      return await rpc('ygo_rpc_room_write', {
+        p_secret: serverSecret,
+        p_room_code: genRoomCode(),
+        p_expected_version: 0,
+        p_op: 'create',
+        p_room: pRoom
+      });
+    } catch (err) {
+      lastErr = err;
+      if (!/duplicate|unique|23505/i.test(err?.message || '')) throw err;
+    }
+  }
+  throw lastErr;
+}
+
 async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
   const chunks = [];
@@ -216,19 +252,12 @@ export function createPvpHandler({
         deck,
         ready: false
       };
-      const code = genRoomCode();
-      const saved = await rpc('ygo_rpc_room_write', {
-        p_secret: serverSecret,
-        p_room_code: code,
-        p_expected_version: 0,
-        p_op: 'create',
-        p_room: {
-          mode: MATCH_MODES.PRIVATE,
-          status: 'waiting',
-          player1_id: ctx.callerId,
-          player2_id: null,
-          players_json: [seat]
-        }
+      const saved = await createRoomWithRetry(rpc, serverSecret, {
+        mode: MATCH_MODES.PRIVATE,
+        status: 'waiting',
+        player1_id: ctx.callerId,
+        player2_id: null,
+        players_json: [seat]
       });
       return jsonOk({ room: serializeRoom(saved) });
     }
@@ -350,40 +379,45 @@ export function createPvpHandler({
       const prevActive = game.active;
       act(game, seatIdx, body.action);
 
-      const meta = room.meta_json;
-      const view1 = sanitizeStateForPlayer(game, 0, meta);
-      const view2 = sanitizeStateForPlayer(game, 1, meta);
-
-      let nextStatus = 'active';
-      let nextDeadline = game.active !== prevActive
-        ? new Date(Date.now() + TURN_DURATION_SEC * 1000).toISOString()
-        : room.turn_deadline;
-      let resultJson = null;
+      let roomPatch;
       let finalizePayload = null;
-
       if (game.winner !== null) {
-        nextStatus = 'ended';
-        nextDeadline = null;
-        const fin = buildFinalization(room, game, body.action?.type === 'surrender' ? 'surrender' : 'duel');
-        resultJson = fin.resultJson;
-        finalizePayload = fin.finalizePayload;
+        const endUpdate = buildEndedRoomUpdate(room, game, body.action?.type === 'surrender' ? 'surrender' : 'duel');
+        roomPatch = endUpdate.roomPatch;
+        finalizePayload = endUpdate.finalizePayload;
+      } else {
+        roomPatch = {
+          status: 'active',
+          game_json: leanGameState(game),
+          view1_json: sanitizeStateForPlayer(game, 0, room.meta_json),
+          view2_json: sanitizeStateForPlayer(game, 1, room.meta_json),
+          turn_deadline: game.active !== prevActive
+            ? new Date(Date.now() + TURN_DURATION_SEC * 1000).toISOString()
+            : room.turn_deadline,
+          result_json: null
+        };
       }
 
-      const updated = await rpc('ygo_rpc_room_write', {
-        p_secret: serverSecret,
-        p_room_code: room.code,
-        p_expected_version: room.version,
-        p_op: 'update',
-        p_room: {
-          status: nextStatus,
-          game_json: leanGameState(game),
-          view1_json: view1,
-          view2_json: view2,
-          turn_deadline: nextDeadline,
-          result_json: resultJson
-        },
-        p_finalize: finalizePayload
-      });
+      let updated;
+      try {
+        updated = await rpc('ygo_rpc_room_write', {
+          p_secret: serverSecret,
+          p_room_code: room.code,
+          p_expected_version: room.version,
+          p_op: 'update',
+          p_room: roomPatch,
+          p_finalize: finalizePayload
+        });
+      } catch (err) {
+        if (/VERSION_CONFLICT/i.test(err?.message || '')) {
+          const latest = await rpc('ygo_rpc_room_read', { p_secret: serverSecret, p_room_code: room.code }).catch(() => null);
+          if (latest?.room?.status === 'ended') {
+            throw new Error('Trận đấu đã kết thúc.');
+          }
+          throw new Error('Trạng thái phòng vừa cập nhật, vui lòng thử lại.');
+        }
+        throw err;
+      }
 
       const view = viewForCaller(updated, ctx.callerId);
       return jsonOk({
@@ -409,24 +443,15 @@ export function createPvpHandler({
         const game = { ...room.game_json, cards };
         if (game.winner === null) {
           act(game, game.active, { type: 'surrender' });
-          const view1 = sanitizeStateForPlayer(game, 0, room.meta_json);
-          const view2 = sanitizeStateForPlayer(game, 1, room.meta_json);
-          const fin = buildFinalization(room, game, 'timeout');
+          const endUpdate = buildEndedRoomUpdate(room, game, 'timeout');
           try {
             room = await rpc('ygo_rpc_room_write', {
               p_secret: serverSecret,
               p_room_code: room.code,
               p_expected_version: room.version,
               p_op: 'update',
-              p_room: {
-                status: 'ended',
-                game_json: leanGameState(game),
-                view1_json: view1,
-                view2_json: view2,
-                turn_deadline: null,
-                result_json: fin.resultJson
-              },
-              p_finalize: fin.finalizePayload
+              p_room: endUpdate.roomPatch,
+              p_finalize: endUpdate.finalizePayload
             });
           } catch {}
         }
@@ -473,26 +498,19 @@ export function createPvpHandler({
       const game = createDuel(cards, [d1.main, d2.main], Math.random, [d1.extra, d2.extra], firstPlayer);
       const view1 = sanitizeStateForPlayer(game, 0, meta);
       const view2 = sanitizeStateForPlayer(game, 1, meta);
-      const code = genRoomCode();
       const deadline = new Date(Date.now() + TURN_DURATION_SEC * 1000).toISOString();
 
-      const createdRoom = await rpc('ygo_rpc_room_write', {
-        p_secret: serverSecret,
-        p_room_code: code,
-        p_expected_version: 0,
-        p_op: 'create',
-        p_room: {
-          mode: MATCH_MODES.RANKED,
-          status: 'active',
-          player1_id: seat1.userId,
-          player2_id: seat2.userId,
-          players_json: [seat1, seat2],
-          game_json: leanGameState(game),
-          meta_json: meta,
-          view1_json: view1,
-          view2_json: view2,
-          turn_deadline: deadline
-        }
+      const createdRoom = await createRoomWithRetry(rpc, serverSecret, {
+        mode: MATCH_MODES.RANKED,
+        status: 'active',
+        player1_id: seat1.userId,
+        player2_id: seat2.userId,
+        players_json: [seat1, seat2],
+        game_json: leanGameState(game),
+        meta_json: meta,
+        view1_json: view1,
+        view2_json: view2,
+        turn_deadline: deadline
       });
 
       const callerView = viewForCaller(createdRoom, seat1.userId);
@@ -521,21 +539,14 @@ export function createPvpHandler({
           const game = { ...room.game_json, cards };
           if (game.winner === null) {
             act(game, seatIdx, { type: 'surrender' });
-            const fin = buildFinalization(room, game, 'leave');
+            const endUpdate = buildEndedRoomUpdate(room, game, 'leave');
             await rpc('ygo_rpc_room_write', {
               p_secret: serverSecret,
               p_room_code: room.code,
               p_expected_version: room.version,
               p_op: 'update',
-              p_room: {
-                status: 'ended',
-                game_json: leanGameState(game),
-                view1_json: sanitizeStateForPlayer(game, 0, room.meta_json),
-                view2_json: sanitizeStateForPlayer(game, 1, room.meta_json),
-                turn_deadline: null,
-                result_json: fin.resultJson
-              },
-              p_finalize: fin.finalizePayload
+              p_room: endUpdate.roomPatch,
+              p_finalize: endUpdate.finalizePayload
             });
           }
         }

@@ -24,7 +24,8 @@ jobs:
 
       - name: Syntax check core modules
         run: |
-          for f in api/*.js services/*.js transports/*.js ui/*.js shared/*.js server/*.js duel-core.js duel-app.js engine.js deck.js catalog.js build.mjs; do
+          shopt -s nullglob
+          for f in api/*.js services/*.js transports/*.js ui/*.js shared/*.js server/*.js scripts/*.mjs duel-core.js duel-app.js engine.js deck.js catalog.js build.mjs; do
             node --check "$f"
           done
 

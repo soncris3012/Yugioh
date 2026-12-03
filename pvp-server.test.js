@@ -562,3 +562,101 @@ test('Serverless /api/pvp localizes ended room on VERSION_CONFLICT', async () =>
   assert.equal(state.statusCode, 400);
   assert.match(JSON.parse(state.body).error, /đã kết thúc/);
 });
+
+test('SupabasePvpAdapter guards missing token, offline dispatch, stale version updates, and leaveRoom cleanup', async () => {
+  const noSupabase = async () => null;
+  const unauthEvents = [];
+  const unauth = new SupabasePvpAdapter({ token: '', fetchImpl: async () => ({ ok: true, status: 200, async json() { return { ok: true, data: {} }; } }), supabaseLoader: noSupabase });
+  unauth.subscribe(evt => unauthEvents.push(evt));
+  await assert.rejects(() => unauth.connect(), /đăng nhập/);
+  const offlineRes = await unauth.dispatch({ type: 'end_turn' });
+  assert.equal(offlineRes.ok, false);
+  assert.match(offlineRes.error, /Mất kết nối/);
+  assert.equal(unauthEvents.some(e => /Mất kết nối/.test(e.error || '')), true);
+  unauth.destroy();
+
+  let leftPayload = null;
+  const adapter = new SupabasePvpAdapter({
+    token: 'jwt:u1',
+    supabaseLoader: noSupabase,
+    fetchImpl: async (_url, init) => {
+      const reqBody = JSON.parse(init.body);
+      if (reqBody.op === 'create_room') {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              ok: true,
+              data: {
+                room: { roomId: 'ROOM88', mode: MATCH_MODES.PRIVATE, status: 'active', version: 5, players: [] },
+                state: { turn: 5, active: 0, players: [{ lp: 8000 }, { lp: 7000 }] },
+                turnRemainingSec: 45
+              }
+            };
+          }
+        };
+      }
+      if (reqBody.op === 'reconnect_room' || reqBody.op === 'poll_room') {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return {
+              ok: true,
+              data: {
+                room: { roomId: 'ROOM88', mode: MATCH_MODES.PRIVATE, status: 'active', version: 3, players: [] },
+                state: { turn: 3, active: 0, players: [{ lp: 8000 }, { lp: 8000 }] }
+              }
+            };
+          }
+        };
+      }
+      if (reqBody.op === 'leave_room') {
+        leftPayload = reqBody;
+        return { ok: true, status: 200, async json() { return { ok: true, data: { left: true } }; } };
+      }
+      return { ok: true, status: 200, async json() { return { ok: true, data: {} }; } };
+    }
+  });
+  try {
+    await adapter.createRoom();
+    assert.equal(adapter.getState().players[1].lp, 7000);
+    // Delayed lower-version response (version 3 < 5) must be ignored cleanly
+    const stale = await adapter.reconnectRoom('ROOM88');
+    assert.equal(stale.state.players[1].lp, 7000);
+    assert.equal(adapter.getState().players[1].lp, 7000);
+    const leaveRes = await adapter.leaveRoom();
+    assert.equal(leaveRes.left, true);
+    assert.equal(leftPayload.roomId, 'ROOM88');
+    assert.equal(adapter.room, null);
+  } finally {
+    adapter.destroy();
+  }
+});
+
+test('OnlineSocketAdapter validates serverUrl, connect_error rejection, and disconnected dispatch', async () => {
+  const missingUrl = new OnlineSocketAdapter({ serverUrl: '', token: 't' });
+  await assert.rejects(() => missingUrl.connect(), /URL Server PvP/);
+  const offRes = await missingUrl.dispatch({ type: 'end_turn' });
+  assert.equal(offRes.ok, false);
+  assert.match(offRes.error, /Mất kết nối/);
+  missingUrl.destroy();
+
+  const handlers = {};
+  const failingSocket = new OnlineSocketAdapter({
+    serverUrl: 'https://pvp.example.com/',
+    token: 't',
+    ioFactory: () => ({
+      connected: false,
+      once(ev, fn) { handlers[ev] = fn; },
+      on() {},
+      removeAllListeners() {},
+      disconnect() {}
+    })
+  });
+  const pending = failingSocket.connect();
+  queueMicrotask(() => handlers.connect_error?.(new Error('Socket timeout')));
+  await assert.rejects(() => pending, /Socket timeout/);
+  failingSocket.destroy();
+});

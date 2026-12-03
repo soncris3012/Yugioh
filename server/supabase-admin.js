@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
-import { STARTER, validateFullDeck } from '../duel-core.js';
+import { sanitizeDeckPayload } from '../duel-core.js';
+import { ensureUserProfileRecord } from '../services/supabase-client.js';
 
 /**
  * Verifies Supabase JWT tokens and syncs profiles, decks, and match records authoritatively.
@@ -19,16 +20,7 @@ export function createSupabaseBackend({
   const devProfiles = new Map();
 
   function sanitizeDeck(deckPayload) {
-    const fallback = { name: 'Khởi đầu', main: [...STARTER], extra: [], side: [] };
-    if (!deckPayload || !Array.isArray(deckPayload.main)) return fallback;
-    const candidate = {
-      name: String(deckPayload.name || deckPayload.deck_name || 'Bộ bài').trim().slice(0, 45) || 'Bộ bài',
-      main: deckPayload.main.map(Number).filter(Boolean),
-      extra: Array.isArray(deckPayload.extra) ? deckPayload.extra.map(Number).filter(Boolean) : [],
-      side: Array.isArray(deckPayload.side) ? deckPayload.side.map(Number).filter(Boolean) : []
-    };
-    if (!cards) return candidate.main.length >= 40 ? candidate : fallback;
-    return validateFullDeck(candidate, cards).length === 0 ? candidate : fallback;
+    return sanitizeDeckPayload(deckPayload, cards);
   }
 
   async function resolveUser(token, handshakePayload = {}) {
@@ -67,24 +59,27 @@ export function createSupabaseBackend({
     }
     const uid = userData.user.id;
 
-    let { data: profile } = await admin
-      .from('ygo_profiles')
-      .select('id, username, avatar_url, elo, wins, losses')
-      .eq('id', uid)
-      .maybeSingle();
+    let profile = null;
+    try {
+      profile = await ensureUserProfileRecord(admin, userData.user);
+    } catch {
+      profile = null;
+    }
 
     if (!profile) {
-      const fallbackName = String(
+      const rawFallback = String(
         userData.user.user_metadata?.username
         || userData.user.email?.split('@')[0]
         || `Duelist_${uid.slice(0, 5)}`
       ).trim().slice(0, 24);
-      const { data: inserted } = await admin
-        .from('ygo_profiles')
-        .upsert({ id: uid, username: fallbackName }, { onConflict: 'id' })
-        .select('id, username, avatar_url, elo, wins, losses')
-        .maybeSingle();
-      profile = inserted || { id: uid, username: fallbackName, avatar_url: null, elo: 1000, wins: 0, losses: 0 };
+      profile = {
+        id: uid,
+        username: rawFallback.length >= 2 ? rawFallback : 'Duelist',
+        avatar_url: null,
+        elo: 1000,
+        wins: 0,
+        losses: 0
+      };
     }
 
     let deck = null;

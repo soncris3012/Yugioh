@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
-import { act, createDuel, STARTER, validateFullDeck } from '../duel-core.js';
+import { act, createDuel, sanitizeDeckPayload } from '../duel-core.js';
 import { MATCH_MODES, sanitizeStateForPlayer } from '../shared/contracts.js';
 import { computeEloUpdate } from '../server/elo.js';
 
@@ -41,15 +41,7 @@ function genRoomCode() {
 }
 
 function sanitizeDeck(deckPayload, cards) {
-  const fallback = { name: 'Khởi đầu', main: [...STARTER], extra: [], side: [] };
-  if (!deckPayload || !Array.isArray(deckPayload.main)) return fallback;
-  const candidate = {
-    name: String(deckPayload.name || deckPayload.deck_name || 'Bộ bài').trim().slice(0, 45) || 'Bộ bài',
-    main: deckPayload.main.map(Number).filter(Boolean),
-    extra: Array.isArray(deckPayload.extra) ? deckPayload.extra.map(Number).filter(Boolean) : [],
-    side: Array.isArray(deckPayload.side) ? deckPayload.side.map(Number).filter(Boolean) : []
-  };
-  return validateFullDeck(candidate, cards).length === 0 ? candidate : fallback;
+  return sanitizeDeckPayload(deckPayload, cards);
 }
 
 function leanGameState(game) {

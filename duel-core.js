@@ -81,6 +81,20 @@ export function validateFullDeck(full,cards){
   return [...new Set(errors)];
 }
 
+/** Normalize and validate an incoming deck payload, falling back to the 40-card starter deck. */
+export function sanitizeDeckPayload(deckPayload, cards) {
+  const fallback = { name: 'Khởi đầu', main: [...STARTER], extra: [], side: [] };
+  if (!deckPayload || !Array.isArray(deckPayload.main)) return fallback;
+  const candidate = {
+    name: String(deckPayload.name || deckPayload.deck_name || 'Bộ bài').trim().slice(0, 45) || 'Bộ bài',
+    main: deckPayload.main.map(Number).filter(Boolean),
+    extra: Array.isArray(deckPayload.extra) ? deckPayload.extra.map(Number).filter(Boolean) : [],
+    side: Array.isArray(deckPayload.side) ? deckPayload.side.map(Number).filter(Boolean) : []
+  };
+  if (!cards) return candidate.main.length >= 40 ? candidate : fallback;
+  return validateFullDeck(candidate, cards).length === 0 ? candidate : fallback;
+}
+
 export function createDuel(cards,decks=[STARTER,STARTER],random=Math.random,extraDecks=[[],[]],firstPlayer=0){
   let uid=0;
   const shuffled=d=>{
